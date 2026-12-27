@@ -1,0 +1,221 @@
+import { auth } from './firebase';
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
+let tokenGetter = null;
+
+export function setAuthTokenGetter(getter) {
+  tokenGetter = typeof getter === 'function' ? getter : null;
+}
+
+function buildUrl(path) {
+  return `${API_BASE}/api${path}`;
+}
+
+async function getAuthHeaders() {
+  const headers = {
+    'Content-Type': 'application/json',
+  };
+
+  if (tokenGetter) {
+    try {
+      const clerkToken = await tokenGetter();
+      if (clerkToken) {
+        headers.Authorization = `Bearer ${clerkToken}`;
+        return headers;
+      }
+    } catch {
+      // Fall back to Firebase or guest mode
+    }
+  }
+
+  const user = auth?.currentUser;
+  if (user) {
+    try {
+      const token = await user.getIdToken();
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    } catch {
+      // Proceed without token when guest access is active
+    }
+  }
+  return headers;
+}
+
+export async function fetchApiHealth() {
+  try {
+    const res = await fetch(buildUrl('/health'));
+    if (!res.ok) {
+      return { status: 'error', geminiConfigured: false, firebaseAuthConfigured: false };
+    }
+    return await res.json();
+  } catch {
+    return { status: 'offline', geminiConfigured: false, firebaseAuthConfigured: false };
+  }
+}
+
+export async function streamChatCompletion({
+  messages,
+  mode = 'chat',
+  model,
+  temperature = 0.7,
+  customSystemPrompt,
+  onChunk,
+  signal,
+}) {
+  const headers = await getAuthHeaders();
+
+  let response;
+  try {
+    response = await fetch(buildUrl('/chat/stream'), {
+      method: 'POST',
+      headers,
+      signal,
+      body: JSON.stringify({
+        messages: messages.map((m) => ({
+          role: m.role,
+          content: m.content,
+          ...(Array.isArray(m.attachments) && m.attachments.length > 0
+            ? {
+                attachments: m.attachments.map((a) => ({
+                  name: a.name,
+                  mimeType: a.mimeType,
+                  data: a.data,
+                })),
+              }
+            : {}),
+        })),
+        mode,
+        model,
+        temperature,
+        customSystemPrompt,
+      }),
+    });
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      return { aborted: true, text: '' };
+    }
+    throw new Error('Unable to reach the NOVA AI server. Make sure the backend is running.');
+  }
+
+  if (!response.ok) {
+    let errorMsg = `Request failed (${response.status}).`;
+    try {
+      const data = await response.json();
+      if (data?.error) errorMsg = data.error;
+    } catch {
+      // ignore JSON parse failure
+    }
+    throw new Error(errorMsg);
+  }
+
+  if (!response.body) {
+    throw new Error('Streaming is not supported by this browser response.');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let fullText = '';
+  let resolvedModel = model;
+  let receivedDone = false;
+
+  const processLines = (lines) => {
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const jsonStr = trimmed.slice(5).trim();
+      if (!jsonStr) continue;
+
+      let event;
+      try {
+        event = JSON.parse(jsonStr);
+      } catch {
+        continue;
+      }
+
+      if (event.type === 'chunk' && event.text) {
+        fullText += event.text;
+        onChunk?.(event.text, fullText);
+      } else if (event.type === 'done') {
+        receivedDone = true;
+        resolvedModel = event.model || resolvedModel;
+      } else if (event.type === 'error') {
+        throw new Error(event.error || 'AI streaming failed.');
+      }
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      processLines(lines);
+    }
+
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      processLines(buffer.split('\n'));
+    }
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      return { aborted: true, text: fullText, model: resolvedModel };
+    }
+    throw err;
+  }
+
+  if (!receivedDone && !fullText) {
+    throw new Error('Connection to NOVA AI was interrupted before receiving a response. Please try again.');
+  }
+
+  return { text: fullText, model: resolvedModel, aborted: false };
+}
+
+export async function runAiTool({ tool, input, options, model }) {
+  const headers = await getAuthHeaders();
+
+  let response;
+  try {
+    response = await fetch(buildUrl('/tools/generate'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ tool, input, options, model }),
+    });
+  } catch {
+    throw new Error('Unable to reach the NOVA AI server. Make sure the backend is running.');
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || `Tool request failed (${response.status}).`);
+  }
+
+  return data;
+}
+
+export async function transcribeAudio({ audioBase64, mimeType }) {
+  const headers = await getAuthHeaders();
+
+  let response;
+  try {
+    response = await fetch(buildUrl('/audio/transcribe'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ audioBase64, mimeType }),
+    });
+  } catch {
+    throw new Error('Unable to reach the NOVA AI server for audio transcription.');
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || `Audio transcription failed (${response.status}).`);
+  }
+
+  return data;
+}

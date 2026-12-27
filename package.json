@@ -1,0 +1,20 @@
+{
+  "name": "nova-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "NOVA AI (AI Chat Board) - Intelligent AI Assistant Web Application founded by Harish Babu Chitturi",
+  "author": "Harish Babu Chitturi",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/harishbabuchitturi4-maker/AI-Chat-Board.git"
+  },
+  "scripts": {
+    "install:all": "npm --prefix client install && npm --prefix server install",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server run start",
+    "test": "npm --prefix server test"
+  }
+}

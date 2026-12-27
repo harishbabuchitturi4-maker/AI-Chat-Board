@@ -1,0 +1,17 @@
+{
+  "name": "NOVA AI — AI Chat Board",
+  "short_name": "NOVA AI",
+  "description": "Intelligent AI Chat Board & Studio powered by Google Gemini. Founded by Harish Babu Chitturi.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111419",
+  "theme_color": "#10A37F",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

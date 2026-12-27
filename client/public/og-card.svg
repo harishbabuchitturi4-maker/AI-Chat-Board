@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B0E13" />
+      <stop offset="55%" stop-color="#111419" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#10A37F" />
+      <stop offset="50%" stop-color="#0EA5A0" />
+      <stop offset="100%" stop-color="#06B6D4" />
+    </linearGradient>
+    <radialGradient id="glow1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#10A37F" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#10A37F" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glow2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#06B6D4" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#bgGrad)" />
+  <circle cx="240" cy="140" r="320" fill="url(#glow1)" />
+  <circle cx="980" cy="500" r="340" fill="url(#glow2)" />
+
+  <rect x="64" y="64" width="1072" height="502" rx="28" fill="#1B2028" fill-opacity="0.65" stroke="#262C36" stroke-width="2" />
+
+  <!-- Brand Icon -->
+  <rect x="120" y="130" width="84" height="84" rx="22" fill="url(#accentGrad)" />
+  <path
+    d="M160.2 148.5C160.8 146.5 163.6 146.5 164.2 148.5L167.5 159C168.4 161.8 170.6 164 173.4 164.9L183.9 168.2C185.9 168.8 185.9 171.6 183.9 172.2L173.4 175.5C170.6 176.4 168.4 178.6 167.5 181.4L164.2 191.9C163.6 193.9 160.8 193.9 160.2 191.9L156.9 181.4C156 178.6 153.8 176.4 151 175.5L140.5 172.2C138.5 171.6 138.5 168.8 140.5 168.2L151 164.9C153.8 164 156 161.8 156.9 159L160.2 148.5Z"
+    stroke="#FFFFFF"
+    stroke-width="3.6"
+    stroke-linejoin="round"
+  />
+
+  <text x="228" y="168" fill="#10A37F" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="700" letter-spacing="2">
+    AI CHAT BOARD &amp; STUDIO
+  </text>
+  <text x="228" y="210" fill="#FFFFFF" font-family="Inter, system-ui, sans-serif" font-size="48" font-weight="700">
+    NOVA AI
+  </text>
+
+  <text x="120" y="295" fill="#E2E8F0" font-family="Inter, system-ui, sans-serif" font-size="30" font-weight="500">
+    Real-Time Streaming AI Assistant Powered by Google Gemini
+  </text>
+  <text x="120" y="344" fill="#94A3B8" font-family="Inter, system-ui, sans-serif" font-size="22">
+    General Chat • Code Explainer • Study Assistant • Content Writer • Project Ideas
+  </text>
+
+  <!-- Feature Pills -->
+  <rect x="120" y="395" width="210" height="44" rx="12" fill="#10A37F" fill-opacity="0.16" stroke="#10A37F" stroke-opacity="0.45" />
+  <text x="225" y="423" text-anchor="middle" fill="#6EE7B7" font-family="Inter, system-ui, sans-serif" font-size="17" font-weight="600">
+    Gemini Multimodal
+  </text>
+
+  <rect x="350" y="395" width="190" height="44" rx="12" fill="#06B6D4" fill-opacity="0.15" stroke="#06B6D4" stroke-opacity="0.45" />
+  <text x="445" y="423" text-anchor="middle" fill="#67E8F9" font-family="Inter, system-ui, sans-serif" font-size="17" font-weight="600">
+    AI Studio Tools
+  </text>
+
+  <rect x="560" y="395" width="215" height="44" rx="12" fill="#10A37F" fill-opacity="0.16" stroke="#10A37F" stroke-opacity="0.45" />
+  <text x="667" y="423" text-anchor="middle" fill="#6EE7B7" font-family="Inter, system-ui, sans-serif" font-size="17" font-weight="600">
+    Projects &amp; Exports
+  </text>
+
+  <!-- Founder Badge -->
+  <line x1="120" y1="478" x2="1080" y2="478" stroke="#262C36" stroke-width="1.5" />
+  <text x="120" y="522" fill="#94A3B8" font-family="Inter, system-ui, sans-serif" font-size="22" font-weight="500">
+    Founded by
+  </text>
+  <text x="248" y="522" fill="#FFFFFF" font-family="Inter, system-ui, sans-serif" font-size="24" font-weight="700">
+    Harish Babu Chitturi
+  </text>
+</svg>
