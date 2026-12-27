@@ -37,26 +37,30 @@ app.use(
   })
 );
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) {
-        callback(null, true);
-        return;
-      }
-      callback(new Error('Origin not allowed by CORS'));
-    },
-    credentials: true,
-  })
-);
-
-app.use(express.json({ limit: '25mb' }));
-
 function resolveSiteOrigin(req) {
   const protoHeader = (req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
   const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || 'localhost:5173').split(',')[0].trim();
   return `${protoHeader}://${hostHeader}`;
 }
+
+app.use(
+  cors((req, callback) => {
+    const origin = req.headers.origin;
+    const sameOrigin = resolveSiteOrigin(req);
+    const isAllowed =
+      !origin ||
+      origin === sameOrigin ||
+      allowedOrigins.includes(origin) ||
+      origin.endsWith('.vercel.app');
+
+    callback(isAllowed ? null : new Error('Origin not allowed by CORS'), {
+      origin: isAllowed,
+      credentials: true,
+    });
+  })
+);
+
+app.use(express.json({ limit: '25mb' }));
 
 app.get('/robots.txt', (req, res) => {
   const origin = resolveSiteOrigin(req);
