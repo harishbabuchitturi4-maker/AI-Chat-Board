@@ -58,10 +58,8 @@ nova-ai/
 From the `nova-ai/` directory:
 
 ```bash
-npm run install:all
+npm install
 ```
-
-*(Or install manually inside `server/` and `client/` with `npm install`.)*
 
 ### 2. Configure Environment Variables
 
