@@ -1,6 +1,11 @@
 import { auth } from './firebase';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+// The Vercel deployment serves the API and client from the same origin.
+// Ignore stale VITE_API_BASE_URL values baked into production deployments.
+const API_BASE = (import.meta.env.PROD ? '' : import.meta.env.VITE_API_BASE_URL || '')
+  .trim()
+  .replace(/\/+$/, '')
+  .replace(/\/api$/, '');
 
 let tokenGetter = null;
 
@@ -10,6 +15,26 @@ export function setAuthTokenGetter(getter) {
 
 function buildUrl(path) {
   return `${API_BASE}/api${path}`;
+}
+
+async function extractApiErrorMessage(response, fallbackPrefix) {
+  let errorMsg = `${fallbackPrefix} (${response.status}).`;
+  const rawText = await response.text().catch(() => '');
+  if (rawText) {
+    try {
+      const data = JSON.parse(rawText);
+      if (data?.error) {
+        return data.error;
+      }
+    } catch {
+      if (response.status === 405) {
+        return 'API method not allowed (405). Verify Vercel serverless routing for /api/* and that VITE_API_BASE_URL is empty.';
+      }
+    }
+  } else if (response.status === 405) {
+    return 'API method not allowed (405). Verify Vercel serverless routing for /api/* and that VITE_API_BASE_URL is empty.';
+  }
+  return errorMsg;
 }
 
 async function getAuthHeaders() {
@@ -100,14 +125,7 @@ export async function streamChatCompletion({
   }
 
   if (!response.ok) {
-    let errorMsg = `Request failed (${response.status}).`;
-    try {
-      const data = await response.json();
-      if (data?.error) errorMsg = data.error;
-    } catch {
-      // ignore JSON parse failure
-    }
-    throw new Error(errorMsg);
+    throw new Error(await extractApiErrorMessage(response, 'Request failed'));
   }
 
   if (!response.body) {
@@ -190,12 +208,10 @@ export async function runAiTool({ tool, input, options, model }) {
     throw new Error('Unable to reach the NOVA AI server. Make sure the backend is running.');
   }
 
-  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data?.error || `Tool request failed (${response.status}).`);
+    throw new Error(await extractApiErrorMessage(response, 'Tool request failed'));
   }
-
-  return data;
+  return await response.json();
 }
 
 export async function transcribeAudio({ audioBase64, mimeType }) {
@@ -212,10 +228,8 @@ export async function transcribeAudio({ audioBase64, mimeType }) {
     throw new Error('Unable to reach the NOVA AI server for audio transcription.');
   }
 
-  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data?.error || `Audio transcription failed (${response.status}).`);
+    throw new Error(await extractApiErrorMessage(response, 'Audio transcription failed'));
   }
-
-  return data;
+  return await response.json();
 }

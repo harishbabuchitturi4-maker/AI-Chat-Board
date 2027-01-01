@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import NovaLogo from '../components/NovaLogo';
-import { GEMINI_MODELS } from '../constants/models';
+import { AI_MODELS } from '../constants/models';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../hooks/useTheme';
 import { useToast } from '../hooks/useToast';
@@ -141,10 +141,10 @@ export default function DashboardLayout({
                   value={settings.preferredModel}
                   onChange={handleModelChange}
                   aria-label="Select AI model"
-                  title="Choose Gemini model"
+                  title="Choose AI model"
                   className="appearance-none rounded-xl pl-1.5 sm:pl-2 pr-6 sm:pr-7 py-1.5 text-base sm:text-sm font-medium bg-transparent text-classic-light-text dark:text-classic-dark-text focus:outline-none cursor-pointer max-w-[132px] sm:max-w-none truncate"
                 >
-                  {GEMINI_MODELS.map((m) => (
+                  {AI_MODELS.map((m) => (
                     <option
                       key={m.id}
                       value={m.id}

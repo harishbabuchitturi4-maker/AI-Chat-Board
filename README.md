@@ -6,7 +6,7 @@ A full-stack, production-style AI Chatbot Web Application powered by **React**, 
 
 ## Features
 
-- **Real-Time Streaming AI Chat**: Server-Sent Events (SSE) streaming via Google Gemini (`@google/genai`), with stop-generation, auto-scroll, typing indicators, copyable responses, and response regeneration.
+- **Real-Time Streaming AI Chat**: Server-Sent Events (SSE) streaming via Google Gemini (`gemini-3.5-flash-lite`, `gemini-3-flash-preview`, `gemini-3.1-flash-lite`), with stop-generation, auto-scroll, typing indicators, copyable responses, and response regeneration.
 - **Rich Markdown & Syntax Highlighting**: Full GFM Markdown rendering (`react-markdown`, `remark-gfm`) with themed code blocks (`react-syntax-highlighter`) and one-click code copy buttons.
 - **AI Studio Tools**:
   - **Code Explainer**: Line-by-line analysis, complexity notes, and edge-case improvements.
@@ -71,7 +71,7 @@ cp .env.example .env
 
 ### 3. Configure Google Gemini API
 
-1. Visit [Google AI Studio](https://aistudio.google.com/apikey) and create a Gemini API key.
+1. Visit [Google AI Studio](https://aistudio.google.com/apikey) or [Google Cloud Console](https://console.cloud.google.com/apis/credentials) and create a Gemini API key.
 2. Set `GEMINI_API_KEY` in `nova-ai/.env`:
    ```env
    GEMINI_API_KEY=your_actual_gemini_api_key

@@ -2,10 +2,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useAuth as useClerkAuth, useClerk, useUser } from '@clerk/react';
 import { loadUserSettings, saveUserSettings } from '../services/chatStorageService';
 import { setAuthTokenGetter } from '../services/apiService';
-import { DEFAULT_MODEL_ID } from '../constants/models';
+import { AI_MODELS, DEFAULT_MODEL_ID } from '../constants/models';
 import { useTheme } from './useTheme';
 
 const AuthContext = createContext(null);
+
+const VALID_MODEL_IDS = new Set(AI_MODELS.map((m) => m.id));
+function resolveClientModel(modelId) {
+  return VALID_MODEL_IDS.has(modelId) ? modelId : DEFAULT_MODEL_ID;
+}
 
 const DEFAULT_SETTINGS = {
   preferredModel: DEFAULT_MODEL_ID,
@@ -60,7 +65,7 @@ function ClerkAuthProvider({ children }) {
           return;
         }
         setSettings({
-          preferredModel: saved.preferredModel || DEFAULT_SETTINGS.preferredModel,
+          preferredModel: resolveClientModel(saved.preferredModel),
           temperature:
             typeof saved.temperature === 'number'
               ? saved.temperature
@@ -129,7 +134,7 @@ function GuestAuthProvider({ children }) {
       .then((saved) => {
         if (!saved) return;
         setSettings({
-          preferredModel: saved.preferredModel || DEFAULT_SETTINGS.preferredModel,
+          preferredModel: resolveClientModel(saved.preferredModel),
           temperature:
             typeof saved.temperature === 'number'
               ? saved.temperature

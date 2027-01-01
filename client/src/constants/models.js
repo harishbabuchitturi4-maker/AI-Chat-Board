@@ -19,4 +19,5 @@ export const GEMINI_MODELS = [
   },
 ];
 
+export const AI_MODELS = GEMINI_MODELS;
 export const DEFAULT_MODEL_ID = 'gemini-3.5-flash-lite';

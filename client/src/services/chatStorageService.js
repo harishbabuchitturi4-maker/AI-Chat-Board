@@ -14,6 +14,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { auth, db, isFirebaseConfigured, mapFirebaseError } from './firebase';
+import { DEFAULT_MODEL_ID } from '../constants/models';
 
 const localListeners = new Set();
 const localProjectListeners = new Set();
@@ -119,7 +120,7 @@ export function subscribeConversations(uid, onData, onError) {
 
 export async function createConversation(
   uid,
-  { title = 'New Conversation', mode = 'chat', model = 'gemini-3.5-flash-lite', projectId = null } = {}
+  { title = 'New Conversation', mode = 'chat', model = DEFAULT_MODEL_ID, projectId = null } = {}
 ) {
   const nowMs = Date.now();
   const normalizedProjectId = projectId || null;

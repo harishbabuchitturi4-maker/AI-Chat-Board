@@ -1,3 +1,5 @@
+import { DEFAULT_MODEL_ID } from '../constants/models';
+
 function sanitizeFilename(title) {
   return (title || 'nova-ai-conversation')
     .toLowerCase()
@@ -26,7 +28,7 @@ export function exportConversation(conversation, messages, format = 'markdown') 
     const payload = {
       title: conversation?.title || 'NOVA AI Conversation',
       exportedAt: timestamp,
-      model: conversation?.model || 'gemini-3.5-flash-lite',
+      model: conversation?.model || DEFAULT_MODEL_ID,
       messages: messages.map((m) => ({
         role: m.role,
         content: m.content,

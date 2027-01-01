@@ -43,22 +43,25 @@ function resolveSiteOrigin(req) {
   return `${protoHeader}://${hostHeader}`;
 }
 
-app.use(
-  cors((req, callback) => {
-    const origin = req.headers.origin;
-    const sameOrigin = resolveSiteOrigin(req);
-    const isAllowed =
-      !origin ||
-      origin === sameOrigin ||
-      allowedOrigins.includes(origin) ||
-      origin.endsWith('.vercel.app');
+const corsOptionsDelegate = (req, callback) => {
+  const origin = req.headers.origin;
+  const sameOrigin = resolveSiteOrigin(req);
+  const isAllowed =
+    !origin ||
+    origin === sameOrigin ||
+    allowedOrigins.includes(origin) ||
+    origin.endsWith('.vercel.app');
 
-    callback(isAllowed ? null : new Error('Origin not allowed by CORS'), {
-      origin: isAllowed,
-      credentials: true,
-    });
-  })
-);
+  callback(isAllowed ? null : new Error('Origin not allowed by CORS'), {
+    origin: isAllowed,
+    methods: ['GET', 'POST', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: true,
+  });
+};
+
+app.use(cors(corsOptionsDelegate));
+app.options('*', cors(corsOptionsDelegate));
 
 app.use(express.json({ limit: '25mb' }));
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Moon, Save, Sun } from 'lucide-react';
 import DashboardLayout from '../layouts/DashboardLayout';
-import { GEMINI_MODELS } from '../constants/models';
+import { AI_MODELS } from '../constants/models';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../hooks/useTheme';
 import { useToast } from '../hooks/useToast';
@@ -192,7 +192,7 @@ export default function SettingsPage() {
                 Default Model
               </label>
               <div className="space-y-2">
-                {GEMINI_MODELS.map((m) => (
+                {AI_MODELS.map((m) => (
                   <label
                     key={m.id}
                     className={`flex items-start gap-3 rounded-lg p-3 cursor-pointer border transition-colors ${

@@ -83,11 +83,22 @@ test('mapGeminiError maps API key, quota, unavailable, timeout, and network erro
   assert.equal(netErr.code, 'GEMINI_NETWORK_ERROR');
 });
 
-test('resolveModel falls back safely for unknown models', () => {
+test('resolveModel falls back safely for unknown models and strips quoted env vars', () => {
   assert.equal(resolveModel('gemini-3.5-flash'), 'gemini-3.5-flash');
   assert.equal(resolveModel('gemini-3-flash-preview'), 'gemini-3-flash-preview');
   assert.equal(resolveModel('unknown-model'), 'gemini-3.5-flash-lite');
   assert.equal(typeof isGeminiConfigured(), 'boolean');
+
+  const prevKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = ' "test-placeholder-value" ';
+  assert.equal(isGeminiConfigured(), true);
+  process.env.GEMINI_API_KEY = 'your_gemini_api_key_here';
+  assert.equal(isGeminiConfigured(), false);
+  if (prevKey !== undefined) {
+    process.env.GEMINI_API_KEY = prevKey;
+  } else {
+    delete process.env.GEMINI_API_KEY;
+  }
 });
 
 test('toGeminiContents drops leading model turns and empty messages', () => {
@@ -170,6 +181,51 @@ test('serves /robots.txt, /sitemap.xml, and /api/health', async () => {
     const healthJson = await healthRes.json();
     assert.equal(healthRes.status, 200);
     assert.equal(healthJson.status, 'ok');
+    assert.equal(healthJson.provider, 'gemini');
+
+    // Verify /api/chat/stream returns 503 JSON when GEMINI_API_KEY is absent and does not abort prematurely
+    const prevKey = process.env.GEMINI_API_KEY;
+    const prevAuth = process.env.REQUIRE_AUTH;
+    delete process.env.GEMINI_API_KEY;
+    process.env.REQUIRE_AUTH = 'false';
+    try {
+      const streamRes = await fetch(`${baseUrl}/api/chat/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: 'Hello' }],
+        }),
+      });
+      const streamJson = await streamRes.json();
+      assert.equal(streamRes.status, 503);
+      assert.equal(streamJson.code, 'GEMINI_NOT_CONFIGURED');
+
+      const chatRes = await fetch(`${baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: 'Hello' }],
+        }),
+      });
+      const chatJson = await chatRes.json();
+      assert.equal(chatRes.status, 503);
+      assert.equal(chatJson.code, 'GEMINI_NOT_CONFIGURED');
+
+      const wrongMethodStream = await fetch(`${baseUrl}/api/chat/stream`, { method: 'GET' });
+      const wrongMethodJson = await wrongMethodStream.json();
+      assert.equal(wrongMethodStream.status, 405);
+      assert.equal(wrongMethodStream.headers.get('allow'), 'POST');
+      assert.equal(wrongMethodJson.code, 'METHOD_NOT_ALLOWED');
+    } finally {
+      if (prevKey !== undefined) {
+        process.env.GEMINI_API_KEY = prevKey;
+      }
+      if (prevAuth !== undefined) {
+        process.env.REQUIRE_AUTH = prevAuth;
+      } else {
+        delete process.env.REQUIRE_AUTH;
+      }
+    }
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

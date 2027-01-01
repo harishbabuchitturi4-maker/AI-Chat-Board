@@ -56,24 +56,31 @@ Generate creative, practical, and differentiated ideas:
 - Balance originality with real-world feasibility.`,
 };
 
+function readEnvString(name) {
+  const raw = process.env[name];
+  if (!raw || typeof raw !== 'string') return '';
+  return raw.trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+}
+
 export function isGeminiConfigured() {
-  const key = process.env.GEMINI_API_KEY;
-  return Boolean(key && key.trim() && key !== 'your_gemini_api_key_here');
+  const key = readEnvString('GEMINI_API_KEY');
+  return Boolean(key && !key.startsWith('your_'));
 }
 
 function getApiKey() {
-  if (!isGeminiConfigured()) {
+  const key = readEnvString('GEMINI_API_KEY');
+  if (!key || key.startsWith('your_')) {
     throw new AppError(
-      'Gemini API key is missing. Add GEMINI_API_KEY to your .env file on the server.',
+      'Gemini API key is missing. Add GEMINI_API_KEY to your .env file or Vercel Environment Variables.',
       503,
       'GEMINI_NOT_CONFIGURED'
     );
   }
-  return process.env.GEMINI_API_KEY.trim();
+  return key;
 }
 
 export function resolveModel(requestedModel) {
-  const envDefault = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+  const envDefault = readEnvString('GEMINI_MODEL') || DEFAULT_MODEL;
   if (requestedModel && ALLOWED_MODELS.has(requestedModel)) {
     return requestedModel;
   }
@@ -219,7 +226,7 @@ export function mapGeminiError(err) {
 
   if (status === 400 && /api[_\s-]?key/i.test(rawMsg)) {
     return new AppError(
-      'Invalid Gemini API key. Please verify GEMINI_API_KEY in your .env file.',
+      'Invalid Gemini API key. Please verify GEMINI_API_KEY in your environment.',
       401,
       'INVALID_GEMINI_KEY'
     );
