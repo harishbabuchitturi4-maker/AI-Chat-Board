@@ -1,27 +1,20 @@
 import { AppError } from '../middleware/errorMiddleware.js';
 
-const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
-const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const DEFAULT_MODEL = 'gemini-4-hydrogen';
+const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
+
 const ALLOWED_MODELS = new Set([
-  'gemini-3.5-flash-lite',
-  'gemini-3-flash-preview',
+  'gemini-4-hydrogen',
   'gemini-3.1-flash-lite',
-  'gemini-3.5-flash',
+  'gemini-3-flash-preview',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
   'gemini-flash-latest',
 ]);
 
-// Gemini 3.x models default to deep thinking unless a lightweight level is specified.
-// gemini-flash-latest rejects MINIMAL and requires LOW.
-const MODEL_THINKING_LEVEL = {
-  'gemini-3.5-flash-lite': 'MINIMAL',
-  'gemini-3-flash-preview': 'MINIMAL',
-  'gemini-3.1-flash-lite': 'MINIMAL',
-  'gemini-3.5-flash': 'MINIMAL',
-  'gemini-flash-latest': 'LOW',
-};
-
-const FIRST_CHUNK_TIMEOUT_MS = 12000;
-const DEFAULT_TIMEOUT_MS = 25000;
+const FIRST_CHUNK_TIMEOUT_MS = 20000;
+const DEFAULT_TIMEOUT_MS = 35000;
 
 const MODE_SYSTEM_PROMPTS = {
   chat: `You are NOVA AI, a highly capable, clear, and thoughtful intelligent assistant.
@@ -95,77 +88,78 @@ function buildSystemInstruction(mode, customSystemPrompt) {
   return base;
 }
 
-export function toGeminiContents(messages) {
+function mapAttachmentBlock(att) {
+  if (!att?.mimeType || !att?.data) return null;
+  const mime = String(att.mimeType).toLowerCase();
+  let blockType = 'document';
+  if (mime.startsWith('image/')) blockType = 'image';
+  else if (mime.startsWith('video/')) blockType = 'video';
+  else if (mime.startsWith('audio/')) blockType = 'audio';
+
+  return {
+    type: blockType,
+    mime_type: att.mimeType,
+    data: att.data,
+  };
+}
+
+export function toGeminiInput(messages) {
   const recent = messages.slice(-30);
   const converted = recent
     .map((msg) => {
-      const parts = [];
+      const content = [];
       if (Array.isArray(msg.attachments)) {
         msg.attachments.forEach((att) => {
-          if (att?.mimeType && att?.data) {
-            parts.push({
-              inlineData: {
-                mimeType: att.mimeType,
-                data: att.data,
-              },
-            });
-          }
+          const block = mapAttachmentBlock(att);
+          if (block) content.push(block);
         });
       }
       if (msg.content) {
-        parts.push({ text: msg.content });
+        content.push({ type: 'text', text: msg.content });
       }
       return {
-        role: msg.role === 'assistant' ? 'model' : 'user',
-        parts,
+        type: msg.role === 'assistant' ? 'model_output' : 'user_input',
+        content,
       };
     })
-    .filter((entry) => entry.parts.length > 0);
+    .filter((entry) => entry.content.length > 0);
 
-  // Gemini requires conversations to start with a user turn.
-  while (converted.length > 0 && converted[0].role === 'model') {
+  while (converted.length > 0 && converted[0].type === 'model_output') {
     converted.shift();
   }
   return converted;
 }
 
-function buildRequestBody({ contents, systemInstruction, temperature, model }) {
-  const generationConfig = {
-    temperature,
-  };
-  const thinkingLevel = MODEL_THINKING_LEVEL[model];
-  if (thinkingLevel) {
-    generationConfig.thinkingConfig = { thinkingLevel };
-  }
-
+function buildRequestBody({ input, systemInstruction, temperature, model, stream = false }) {
   const body = {
-    contents,
-    generationConfig,
+    model,
+    input,
+    generation_config: {
+      temperature,
+    },
   };
-  if (systemInstruction) {
-    body.systemInstruction = {
-      parts: [{ text: systemInstruction }],
-    };
+  if (systemInstruction && systemInstruction.trim()) {
+    body.system_instruction = systemInstruction.trim();
+  }
+  if (stream) {
+    body.stream = true;
   }
   return body;
 }
 
-function extractTextFromCandidate(candidate) {
-  const parts = candidate?.content?.parts;
-  if (!Array.isArray(parts)) return '';
+export function extractTextFromInteraction(data) {
+  const steps = data?.steps;
+  if (!Array.isArray(steps)) return '';
   let text = '';
-  for (const part of parts) {
-    if (part && !part.thought && typeof part.text === 'string') {
-      text += part.text;
+  for (const step of steps) {
+    if (step?.type !== 'model_output' || !Array.isArray(step.content)) continue;
+    for (const item of step.content) {
+      if (item?.type === 'text' && typeof item.text === 'string') {
+        text += item.text;
+      }
     }
   }
   return text;
-}
-
-function extractTextFromResponsePayload(data) {
-  const candidates = data?.candidates;
-  if (!Array.isArray(candidates) || candidates.length === 0) return '';
-  return extractTextFromCandidate(candidates[0]);
 }
 
 async function parseGeminiHttpError(response) {
@@ -182,8 +176,8 @@ async function parseGeminiHttpError(response) {
   return err;
 }
 
-function shouldFallbackToDefault(err, model) {
-  if (model === DEFAULT_MODEL) return false;
+function shouldFallbackToBackup(err, model) {
+  if (model === FALLBACK_MODEL) return false;
   if (err?.name === 'TimeoutError' || err?.code === 'GEMINI_TIMEOUT') return true;
   const status = err?.status || err?.statusCode;
   return status === 503 || status === 429;
@@ -260,7 +254,7 @@ export function mapGeminiError(err) {
     );
   }
 
-  if (status === 503 || /high demand|UNAVAILABLE/i.test(rawMsg)) {
+  if (status === 503 || /high demand|UNAVAILABLE|service_unavailable/i.test(rawMsg)) {
     return new AppError(
       'The selected Gemini model is temporarily busy due to high demand. Please try again in a moment.',
       503,
@@ -302,33 +296,33 @@ export function mapGeminiError(err) {
 async function runGenerateOnce({
   apiKey,
   model,
-  contents,
+  input,
   systemInstruction,
   temperature,
   allowEmpty = false,
 }) {
-  const timeoutMs = model === DEFAULT_MODEL ? DEFAULT_TIMEOUT_MS : FIRST_CHUNK_TIMEOUT_MS;
+  const timeoutMs = model === FALLBACK_MODEL ? DEFAULT_TIMEOUT_MS : FIRST_CHUNK_TIMEOUT_MS;
   const { controller, cleanup } = linkAbortSignals(null, timeoutMs);
 
   try {
-    const response = await fetch(
-      `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify(
-          buildRequestBody({ contents, systemInstruction, temperature, model })
-        ),
-      }
-    );
+    const response = await fetch(GEMINI_INTERACTIONS_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      signal: controller.signal,
+      body: JSON.stringify(
+        buildRequestBody({ input, systemInstruction, temperature, model, stream: false })
+      ),
+    });
 
     if (!response.ok) {
       throw await parseGeminiHttpError(response);
     }
 
     const data = await response.json();
-    const text = extractTextFromResponsePayload(data);
+    const text = extractTextFromInteraction(data);
     if (!text && !allowEmpty) {
       throw new AppError(
         'NOVA AI could not generate a response for that prompt. Try rephrasing your request.',
@@ -358,23 +352,23 @@ export async function generateChatResponse({
   const apiKey = getApiKey();
   const resolvedModel = resolveModel(model);
   const systemInstruction = buildSystemInstruction(mode, customSystemPrompt);
-  const contents = toGeminiContents(messages);
+  const input = toGeminiInput(messages);
 
   try {
     return await runGenerateOnce({
       apiKey,
       model: resolvedModel,
-      contents,
+      input,
       systemInstruction,
       temperature,
     });
   } catch (err) {
-    if (shouldFallbackToDefault(err, resolvedModel)) {
+    if (shouldFallbackToBackup(err, resolvedModel)) {
       try {
         return await runGenerateOnce({
           apiKey,
-          model: DEFAULT_MODEL,
-          contents,
+          model: FALLBACK_MODEL,
+          input,
           systemInstruction,
           temperature,
         });
@@ -389,27 +383,27 @@ export async function generateChatResponse({
 async function runStreamOnce({
   apiKey,
   model,
-  contents,
+  input,
   systemInstruction,
   temperature,
   onChunk,
   signal,
 }) {
-  const firstByteTimeout = model === DEFAULT_MODEL ? DEFAULT_TIMEOUT_MS : FIRST_CHUNK_TIMEOUT_MS;
+  const firstByteTimeout = model === FALLBACK_MODEL ? DEFAULT_TIMEOUT_MS : FIRST_CHUNK_TIMEOUT_MS;
   const { controller, cleanup, clearTimer } = linkAbortSignals(signal, firstByteTimeout);
 
   try {
-    const response = await fetch(
-      `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify(
-          buildRequestBody({ contents, systemInstruction, temperature, model })
-        ),
-      }
-    );
+    const response = await fetch(GEMINI_INTERACTIONS_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      signal: controller.signal,
+      body: JSON.stringify(
+        buildRequestBody({ input, systemInstruction, temperature, model, stream: true })
+      ),
+    });
 
     if (!response.ok) {
       throw await parseGeminiHttpError(response);
@@ -438,14 +432,24 @@ async function runStreamOnce({
           continue;
         }
 
-        const chunkText = extractTextFromResponsePayload(parsed);
-        if (chunkText) {
+        if (parsed?.event_type === 'error' || parsed?.error) {
+          const errMsg = parsed?.error?.message || parsed?.message || 'Gemini stream error.';
+          const streamErr = new Error(errMsg);
+          streamErr.status = parsed?.error?.code === 'service_unavailable' ? 503 : 502;
+          throw streamErr;
+        }
+
+        if (
+          parsed?.event_type === 'step.delta' &&
+          parsed?.delta?.type === 'text' &&
+          typeof parsed.delta.text === 'string' &&
+          parsed.delta.text.length > 0
+        ) {
           if (!fullText) {
-            // Stop first-byte timeout as soon as output starts streaming.
             clearTimer();
           }
-          fullText += chunkText;
-          onChunk(chunkText);
+          fullText += parsed.delta.text;
+          onChunk(parsed.delta.text);
         }
       }
     };
@@ -453,7 +457,6 @@ async function runStreamOnce({
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      clearTimer();
 
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
@@ -497,7 +500,7 @@ export async function streamChatResponse({
   const apiKey = getApiKey();
   const resolvedModel = resolveModel(model);
   const systemInstruction = buildSystemInstruction(mode, customSystemPrompt);
-  const contents = toGeminiContents(messages);
+  const input = toGeminiInput(messages);
 
   let emittedAnyChunk = false;
   const trackedOnChunk = (text) => {
@@ -509,7 +512,7 @@ export async function streamChatResponse({
     return await runStreamOnce({
       apiKey,
       model: resolvedModel,
-      contents,
+      input,
       systemInstruction,
       temperature,
       onChunk: trackedOnChunk,
@@ -519,12 +522,12 @@ export async function streamChatResponse({
     if (signal?.aborted) {
       return { text: '', model: resolvedModel, aborted: true };
     }
-    if (!emittedAnyChunk && shouldFallbackToDefault(err, resolvedModel)) {
+    if (!emittedAnyChunk && shouldFallbackToBackup(err, resolvedModel)) {
       try {
         return await runStreamOnce({
           apiKey,
-          model: DEFAULT_MODEL,
-          contents,
+          model: FALLBACK_MODEL,
+          input,
           systemInstruction,
           temperature,
           onChunk: trackedOnChunk,
@@ -532,7 +535,7 @@ export async function streamChatResponse({
         });
       } catch (fallbackErr) {
         if (signal?.aborted) {
-          return { text: '', model: DEFAULT_MODEL, aborted: true };
+          return { text: '', model: FALLBACK_MODEL, aborted: true };
         }
         throw mapGeminiError(fallbackErr);
       }
@@ -543,23 +546,23 @@ export async function streamChatResponse({
 
 export async function transcribeAudio({ audioBase64, mimeType }) {
   const apiKey = getApiKey();
-  const resolvedModel = resolveModel(DEFAULT_MODEL);
+  const resolvedModel = resolveModel(FALLBACK_MODEL);
 
   try {
     const result = await runGenerateOnce({
       apiKey,
       model: resolvedModel,
-      contents: [
+      input: [
         {
-          role: 'user',
-          parts: [
+          type: 'user_input',
+          content: [
             {
-              inlineData: {
-                mimeType,
-                data: audioBase64,
-              },
+              type: 'audio',
+              mime_type: mimeType,
+              data: audioBase64,
             },
             {
+              type: 'text',
               text: 'Transcribe the spoken audio accurately as plain text. Return only the transcription with no extra commentary. If there is no intelligible speech, return an empty string.',
             },
           ],

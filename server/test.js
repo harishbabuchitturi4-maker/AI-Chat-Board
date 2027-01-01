@@ -8,10 +8,11 @@ import {
   validateToolPayload,
 } from './services/validationService.js';
 import {
+  extractTextFromInteraction,
   isGeminiConfigured,
   mapGeminiError,
   resolveModel,
-  toGeminiContents,
+  toGeminiInput,
 } from './services/geminiService.js';
 import { AppError } from './middleware/errorMiddleware.js';
 import { isClerkAuthConfigured, requireAuth } from './middleware/authMiddleware.js';
@@ -70,7 +71,7 @@ test('mapGeminiError maps API key, quota, unavailable, timeout, and network erro
   assert.equal(rateErr.statusCode, 429);
   assert.equal(rateErr.code, 'GEMINI_RATE_LIMIT');
 
-  const unavailableErr = mapGeminiError({ status: 503, message: 'UNAVAILABLE' });
+  const unavailableErr = mapGeminiError({ status: 503, message: 'service_unavailable' });
   assert.equal(unavailableErr.statusCode, 503);
   assert.equal(unavailableErr.code, 'GEMINI_UNAVAILABLE');
 
@@ -84,9 +85,9 @@ test('mapGeminiError maps API key, quota, unavailable, timeout, and network erro
 });
 
 test('resolveModel falls back safely for unknown models and strips quoted env vars', () => {
-  assert.equal(resolveModel('gemini-3.5-flash'), 'gemini-3.5-flash');
-  assert.equal(resolveModel('gemini-3-flash-preview'), 'gemini-3-flash-preview');
-  assert.equal(resolveModel('unknown-model'), 'gemini-3.5-flash-lite');
+  assert.equal(resolveModel('gemini-4-hydrogen'), 'gemini-4-hydrogen');
+  assert.equal(resolveModel('gemini-3.1-flash-lite'), 'gemini-3.1-flash-lite');
+  assert.equal(resolveModel('unknown-model'), 'gemini-4-hydrogen');
   assert.equal(typeof isGeminiConfigured(), 'boolean');
 
   const prevKey = process.env.GEMINI_API_KEY;
@@ -101,17 +102,28 @@ test('resolveModel falls back safely for unknown models and strips quoted env va
   }
 });
 
-test('toGeminiContents drops leading model turns and empty messages', () => {
-  const contents = toGeminiContents([
+test('toGeminiInput drops leading model turns, empty messages, and builds step_list format', () => {
+  const input = toGeminiInput([
     { role: 'assistant', content: 'Leading model message' },
     { role: 'user', content: '' },
     { role: 'user', content: 'Hello' },
     { role: 'assistant', content: 'Hi there!' },
   ]);
-  assert.equal(contents.length, 2);
-  assert.equal(contents[0].role, 'user');
-  assert.equal(contents[0].parts[0].text, 'Hello');
-  assert.equal(contents[1].role, 'model');
+  assert.equal(input.length, 2);
+  assert.equal(input[0].type, 'user_input');
+  assert.equal(input[0].content[0].text, 'Hello');
+  assert.equal(input[1].type, 'model_output');
+  assert.equal(input[1].content[0].text, 'Hi there!');
+});
+
+test('extractTextFromInteraction reads model_output steps and skips thought steps', () => {
+  const text = extractTextFromInteraction({
+    steps: [
+      { type: 'thought', signature: 'abc' },
+      { type: 'model_output', content: [{ type: 'text', text: 'Hello world' }] },
+    ],
+  });
+  assert.equal(text, 'Hello world');
 });
 
 test('validateChatPayload accepts multimodal image and video attachments without text', () => {

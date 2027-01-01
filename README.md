@@ -6,7 +6,7 @@ A full-stack, production-style AI Chatbot Web Application powered by **React**, 
 
 ## Features
 
-- **Real-Time Streaming AI Chat**: Server-Sent Events (SSE) streaming via Google Gemini (`gemini-3.5-flash-lite`, `gemini-3-flash-preview`, `gemini-3.1-flash-lite`), with stop-generation, auto-scroll, typing indicators, copyable responses, and response regeneration.
+- **Real-Time Streaming AI Chat**: Server-Sent Events (SSE) streaming via Google Gemini Interactions API (`gemini-4-hydrogen`, `gemini-3.1-flash-lite`, `gemini-3-flash-preview`, `gemini-2.5-flash`), with stop-generation, auto-scroll, typing indicators, copyable responses, and response regeneration.
 - **Rich Markdown & Syntax Highlighting**: Full GFM Markdown rendering (`react-markdown`, `remark-gfm`) with themed code blocks (`react-syntax-highlighter`) and one-click code copy buttons.
 - **AI Studio Tools**:
   - **Code Explainer**: Line-by-line analysis, complexity notes, and edge-case improvements.
@@ -75,7 +75,7 @@ cp .env.example .env
 2. Set `GEMINI_API_KEY` in `nova-ai/.env`:
    ```env
    GEMINI_API_KEY=your_actual_gemini_api_key
-   GEMINI_MODEL=gemini-3.5-flash-lite
+   GEMINI_MODEL=gemini-4-hydrogen
    ```
    > **Security Note:** Never prefix `GEMINI_API_KEY` with `VITE_` and never commit `.env`.
 
@@ -135,7 +135,7 @@ This project is **100% JavaScript** (`.js` / `.jsx`) and pre-configured for sing
 2. Import `harishbabuchitturi4-maker/AI-Chat-Board` in **Vercel** (root directory is already the repository root).
 3. Add the following **Environment Variables** in Vercel Project Settings:
    - `GEMINI_API_KEY` (server-only)
-   - `GEMINI_MODEL` (`gemini-3.5-flash-lite`)
+   - `GEMINI_MODEL` (`gemini-4-hydrogen`)
    - `CLERK_SECRET_KEY` (server-only, if using Clerk)
    - `VITE_CLERK_PUBLISHABLE_KEY` (if using Clerk)
    - `FIREBASE_PROJECT_ID`, `VITE_FIREBASE_*` (optional, if using Firebase)
