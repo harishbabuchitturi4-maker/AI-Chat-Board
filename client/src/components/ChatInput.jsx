@@ -46,6 +46,18 @@ const VIDEO_MIME_TYPES = new Set([
   'video/x-msvideo',
 ]);
 
+const AUDIO_MIME_TYPES = new Set([
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/aac',
+  'audio/ogg',
+  'audio/webm',
+]);
+
 const EXT_TO_MIME = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -60,13 +72,20 @@ const EXT_TO_MIME = {
   mpg: 'video/mpeg',
   '3gp': 'video/3gpp',
   avi: 'video/x-msvideo',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  ogg: 'audio/ogg',
 };
 
 const TEXT_EXTENSIONS = new Set([
-  'txt', 'md', 'markdown', 'csv', 'json', 'xml', 'yaml', 'yml', 'log',
-  'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'py', 'java', 'c', 'cpp', 'h',
-  'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'html', 'htm', 'css', 'scss',
-  'sql', 'sh', 'bash', 'ps1', 'env', 'ini', 'toml',
+  'txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'jsonl', 'xml', 'svg', 'yaml', 'yml', 'log',
+  'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'py', 'java', 'kt', 'kts', 'swift', 'dart',
+  'c', 'cpp', 'cc', 'h', 'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'r', 'lua', 'scala',
+  'vue', 'svelte', 'html', 'htm', 'css', 'scss', 'less', 'sql', 'graphql', 'gql', 'prisma',
+  'sh', 'bash', 'zsh', 'ps1', 'bat', 'cmd', 'env', 'ini', 'cfg', 'conf', 'toml',
+  'properties', 'gradle', 'tex', 'gitignore', 'dockerignore', 'dockerfile', 'lock',
 ]);
 
 const MAX_ATTACHMENTS = 3;
@@ -249,17 +268,27 @@ export default function ChatInput({
     if (mime === 'image/jpg') {
       mime = 'image/jpeg';
     }
+    if (mime === 'audio/mp3') {
+      mime = 'audio/mpeg';
+    }
+    if (mime === 'audio/x-m4a') {
+      mime = 'audio/mp4';
+    }
+    if (mime === 'audio/x-wav') {
+      mime = 'audio/wav';
+    }
 
     const isImage = IMAGE_MIME_TYPES.has(mime);
     const isVideo = VIDEO_MIME_TYPES.has(mime);
+    const isAudio = AUDIO_MIME_TYPES.has(mime);
     const isPdf = mime === 'application/pdf';
 
-    if (isImage || isVideo || isPdf) {
+    if (isImage || isVideo || isAudio || isPdf) {
       const maxBytes = isImage ? 10 * 1024 * 1024 : 3.2 * 1024 * 1024;
       const limitLabel = isImage ? '10 MB' : '3.2 MB';
       if (file.size > maxBytes) {
         reportError(
-          `${file.name} is too large. Keep ${isImage ? 'photos' : isVideo ? 'videos' : 'PDFs'} under ${limitLabel}.`
+          `${file.name} is too large. Keep ${isImage ? 'photos' : isVideo ? 'videos' : isAudio ? 'audio' : 'PDFs'} under ${limitLabel}.`
         );
         return;
       }
@@ -296,7 +325,7 @@ export default function ChatInput({
         onAddAttachment({
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           kind: 'inline',
-          mediaType: isVideo ? 'video' : isImage ? 'image' : 'pdf',
+          mediaType: isVideo ? 'video' : isImage ? 'image' : isAudio ? 'audio' : 'pdf',
           name: file.name,
           size: prepared.size,
           mimeType: prepared.mimeType,
@@ -609,7 +638,7 @@ export default function ChatInput({
           ref={photoInputRef}
           type="file"
           multiple
-          accept="image/png,image/jpeg,image/webp,image/gif,image/*"
+          accept="image/*"
           onChange={handleFilesSelected}
           className="hidden"
         />
@@ -617,7 +646,7 @@ export default function ChatInput({
           ref={videoInputRef}
           type="file"
           multiple
-          accept="video/mp4,video/webm,video/quicktime,video/mpeg,video/3gpp,video/x-msvideo,video/*"
+          accept="video/*"
           onChange={handleFilesSelected}
           className="hidden"
         />
@@ -625,7 +654,6 @@ export default function ChatInput({
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".pdf,.txt,.md,.markdown,.csv,.json,.xml,.yaml,.yml,.log,.js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.java,.c,.cpp,.h,.hpp,.cs,.go,.rs,.rb,.php,.html,.htm,.css,.scss,.sql,.sh,.bash,.ps1,.ini,.toml"
           onChange={handleFilesSelected}
           className="hidden"
         />

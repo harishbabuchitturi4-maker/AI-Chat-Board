@@ -20,6 +20,12 @@ const ALLOWED_ATTACHMENT_MIMES = new Set([
   'video/mpeg',
   'video/3gpp',
   'video/x-msvideo',
+  'audio/mpeg',
+  'audio/wav',
+  'audio/mp4',
+  'audio/aac',
+  'audio/ogg',
+  'audio/webm',
 ]);
 
 const ALLOWED_AUDIO_MIMES = new Set([
@@ -56,6 +62,9 @@ export function validateChatPayload(body) {
         }
         let mimeType = String(att.mimeType || '').split(';')[0].trim().toLowerCase();
         if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
+        if (mimeType === 'audio/mp3') mimeType = 'audio/mpeg';
+        if (mimeType === 'audio/x-m4a') mimeType = 'audio/mp4';
+        if (mimeType === 'audio/x-wav') mimeType = 'audio/wav';
         if (!ALLOWED_ATTACHMENT_MIMES.has(mimeType)) {
           throw new AppError(
             `Unsupported attachment type (${mimeType || 'unknown'}).`,
