@@ -77,6 +77,46 @@ function formatFileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+const MAX_TOTAL_INLINE_BYTES = 3.2 * 1024 * 1024;
+
+function compressImageIfNeeded(dataUrl, mime, originalSize) {
+  if (mime === 'image/gif' || originalSize <= 1.2 * 1024 * 1024 || typeof Image === 'undefined') {
+    return Promise.resolve({ dataUrl, mimeType: mime, size: originalSize });
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1600;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve({ dataUrl, mimeType: mime, size: originalSize });
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      const outMime = 'image/jpeg';
+      const compressedUrl = canvas.toDataURL(outMime, 0.85);
+      const compressedBase64 = compressedUrl.split(',')[1] || '';
+      const approxBytes = Math.round((compressedBase64.length * 3) / 4);
+      if (approxBytes > 0 && approxBytes < originalSize) {
+        resolve({ dataUrl: compressedUrl, mimeType: outMime, size: approxBytes });
+      } else {
+        resolve({ dataUrl, mimeType: mime, size: originalSize });
+      }
+    };
+    img.onerror = () => resolve({ dataUrl, mimeType: mime, size: originalSize });
+    img.src = dataUrl;
+  });
+}
+
 function getPreferredAudioMime() {
   if (typeof MediaRecorder === 'undefined') return null;
   const candidates = ['audio/webm', 'audio/mp4', 'audio/ogg'];
@@ -215,21 +255,40 @@ export default function ChatInput({
     const isPdf = mime === 'application/pdf';
 
     if (isImage || isVideo || isPdf) {
-      const maxBytes = isVideo ? 15 * 1024 * 1024 : 10 * 1024 * 1024;
-      const limitLabel = isVideo ? '15 MB' : '10 MB';
+      const maxBytes = isImage ? 10 * 1024 * 1024 : 3.2 * 1024 * 1024;
+      const limitLabel = isImage ? '10 MB' : '3.2 MB';
       if (file.size > maxBytes) {
-        reportError(`${file.name} is too large. Keep ${isVideo ? 'videos' : 'files'} under ${limitLabel}.`);
+        reportError(
+          `${file.name} is too large. Keep ${isImage ? 'photos' : isVideo ? 'videos' : 'PDFs'} under ${limitLabel}.`
+        );
         return;
       }
 
       const reader = new FileReader();
-      reader.onloadend = () => {
+      reader.onloadend = async () => {
         if (reader.error) {
           reportError(`Unable to read ${file.name}.`);
           return;
         }
-        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-        const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+        const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!rawDataUrl) {
+          reportError(`${file.name} appears to be empty.`);
+          return;
+        }
+
+        const prepared = isImage
+          ? await compressImageIfNeeded(rawDataUrl, mime, file.size)
+          : { dataUrl: rawDataUrl, mimeType: mime, size: file.size };
+
+        const existingInlineBytes = attachments
+          .filter((a) => a.kind === 'inline')
+          .reduce((sum, a) => sum + (a.size || 0), 0);
+        if (existingInlineBytes + prepared.size > MAX_TOTAL_INLINE_BYTES) {
+          reportError('Total attached media exceeds the 3.2 MB upload limit. Remove an item or use a smaller file.');
+          return;
+        }
+
+        const base64 = prepared.dataUrl.includes(',') ? prepared.dataUrl.split(',')[1] : '';
         if (!base64) {
           reportError(`${file.name} appears to be empty.`);
           return;
@@ -239,10 +298,10 @@ export default function ChatInput({
           kind: 'inline',
           mediaType: isVideo ? 'video' : isImage ? 'image' : 'pdf',
           name: file.name,
-          size: file.size,
-          mimeType: mime,
+          size: prepared.size,
+          mimeType: prepared.mimeType,
           data: base64,
-          previewUrl: isImage ? dataUrl : isVideo ? URL.createObjectURL(file) : null,
+          previewUrl: isImage ? prepared.dataUrl : isVideo ? URL.createObjectURL(file) : null,
         });
       };
       reader.readAsDataURL(file);
@@ -263,8 +322,8 @@ export default function ChatInput({
       return;
     }
 
-    if (file.size > 500 * 1024) {
-      reportError('Text and code files must be 500 KB or smaller.');
+    if (file.size > 1024 * 1024) {
+      reportError('Text and code files must be 1 MB or smaller.');
       return;
     }
 
@@ -285,7 +344,7 @@ export default function ChatInput({
         mediaType: 'file',
         name: file.name,
         size: file.size,
-        content: content.slice(0, 24000),
+        content: content.slice(0, 40000),
       });
     };
     reader.readAsText(file);
@@ -730,7 +789,7 @@ export default function ChatInput({
                         Videos
                       </p>
                       <p className="text-[11px] text-classic-light-muted dark:text-classic-dark-muted">
-                        MP4, WEBM, MOV (up to 15 MB)
+                        MP4, WEBM, MOV (up to 3.2 MB)
                       </p>
                     </div>
                   </button>

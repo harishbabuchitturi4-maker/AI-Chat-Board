@@ -103,16 +103,19 @@ test('resolveModel falls back safely for unknown or deprecated models and strips
   }
 });
 
-test('toGeminiContents drops leading model turns, empty messages, and builds contents array', () => {
+test('toGeminiContents drops leading model turns, empty messages, and merges consecutive same-role turns', () => {
   const contents = toGeminiContents([
     { role: 'assistant', content: 'Leading model message' },
     { role: 'user', content: '' },
     { role: 'user', content: 'Hello' },
+    { role: 'user', content: 'My budget is 5000' },
     { role: 'assistant', content: 'Hi there!' },
   ]);
   assert.equal(contents.length, 2);
   assert.equal(contents[0].role, 'user');
+  assert.equal(contents[0].parts.length, 2);
   assert.equal(contents[0].parts[0].text, 'Hello');
+  assert.equal(contents[0].parts[1].text, 'My budget is 5000');
   assert.equal(contents[1].role, 'model');
   assert.equal(contents[1].parts[0].text, 'Hi there!');
 });

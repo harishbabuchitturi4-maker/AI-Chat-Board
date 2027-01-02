@@ -78,8 +78,8 @@ export function validateChatPayload(body) {
     if (!content && attachments.length === 0) {
       throw new AppError('Messages cannot be empty.', 400, 'EMPTY_MESSAGE');
     }
-    if (content.length > 32000) {
-      throw new AppError('Message exceeds maximum length of 32,000 characters.', 400, 'MESSAGE_TOO_LONG');
+    if (content.length > 100_000) {
+      throw new AppError('Message exceeds maximum length of 100,000 characters.', 400, 'MESSAGE_TOO_LONG');
     }
     return { role, content, attachments };
   });
@@ -117,8 +117,8 @@ export function validateToolPayload(body) {
   if (!trimmedInput) {
     throw new AppError('Please provide input for the AI tool.', 400, 'EMPTY_INPUT');
   }
-  if (trimmedInput.length > 32000) {
-    throw new AppError('Input exceeds maximum length of 32,000 characters.', 400, 'INPUT_TOO_LONG');
+  if (trimmedInput.length > 100_000) {
+    throw new AppError('Input exceeds maximum length of 100,000 characters.', 400, 'INPUT_TOO_LONG');
   }
 
   const promptParts = [];

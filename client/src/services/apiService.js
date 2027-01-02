@@ -18,7 +18,7 @@ function buildUrl(path) {
 }
 
 async function extractApiErrorMessage(response, fallbackPrefix) {
-  let errorMsg = `${fallbackPrefix} (${response.status}).`;
+  const errorMsg = `${fallbackPrefix} (${response.status}).`;
   const rawText = await response.text().catch(() => '');
   if (rawText) {
     try {
@@ -27,11 +27,13 @@ async function extractApiErrorMessage(response, fallbackPrefix) {
         return data.error;
       }
     } catch {
-      if (response.status === 405) {
-        return 'API method not allowed (405). Verify Vercel serverless routing for /api/* and that VITE_API_BASE_URL is empty.';
-      }
+      // Fall through to status-specific messages
     }
-  } else if (response.status === 405) {
+  }
+  if (response.status === 413) {
+    return 'Attached file(s) are too large for upload (4.5 MB limit on Vercel). Please use smaller files or images.';
+  }
+  if (response.status === 405) {
     return 'API method not allowed (405). Verify Vercel serverless routing for /api/* and that VITE_API_BASE_URL is empty.';
   }
   return errorMsg;

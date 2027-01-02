@@ -13,11 +13,11 @@ const FIRST_CHUNK_TIMEOUT_MS = 10000;
 const DEFAULT_TIMEOUT_MS = 25000;
 
 const MODE_SYSTEM_PROMPTS = {
-  chat: `You are NOVA AI, a highly capable, clear, and thoughtful intelligent assistant.
-- Provide accurate, well-structured answers using clean Markdown formatting.
-- Use fenced code blocks with explicit language identifiers for all code snippets.
-- Be concise when a short answer suffices, and thorough for technical or complex topics.
-- If a question is ambiguous or lacks context, answer the most likely interpretation and briefly note assumptions.`,
+  chat: `You are NOVA AI, a highly capable, accurate, and thoughtful intelligent assistant.
+- Ground every answer directly in the user's input text, provided data, attached files/media, and conversation history.
+- Follow all constraints, formats, and data values given by the user carefully; never invent or alter numbers, names, code behavior, or facts that contradict the user's input.
+- If the user's input lacks required information to answer accurately, state clearly what is missing instead of guessing.
+- Use clean Markdown formatting and fenced code blocks with explicit language identifiers for all code snippets.`,
 
   'code-explainer': `You are NOVA AI in Code Explanation mode.
 When given code or a technical snippet, organize your response clearly:
@@ -122,15 +122,26 @@ export function toGeminiContents(messages) {
   while (converted.length > 0 && converted[0].role === 'model') {
     converted.shift();
   }
-  return converted;
+
+  // Merge consecutive turns with the same role so Gemini always receives alternating user/model turns
+  const normalized = [];
+  for (const entry of converted) {
+    const prev = normalized[normalized.length - 1];
+    if (prev && prev.role === entry.role) {
+      prev.parts.push(...entry.parts);
+    } else {
+      normalized.push(entry);
+    }
+  }
+  return normalized;
 }
 
 function buildRequestBody({ contents, systemInstruction, temperature, model }) {
   const generationConfig = {
     temperature,
   };
-  if (model === 'gemini-3.1-flash-lite' || model === 'gemini-3-flash-preview') {
-    generationConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+  if (model === 'gemini-3-flash-preview') {
+    generationConfig.thinkingConfig = { thinkingLevel: 'LOW' };
   }
   const body = {
     contents,
