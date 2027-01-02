@@ -1,19 +1,4 @@
-import {
-  collection,
-  doc,
-  addDoc,
-  getDoc,
-  getDocs,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  orderBy,
-  onSnapshot,
-  writeBatch,
-  serverTimestamp,
-} from 'firebase/firestore';
-import { auth, db, isFirebaseConfigured, mapFirebaseError } from './firebase';
+import { getFirebaseServices, isFirebaseConfigured, mapFirebaseError } from './firebase';
 import { DEFAULT_MODEL_ID } from '../constants/models';
 
 const localListeners = new Set();
@@ -39,9 +24,16 @@ function settingsKey(uid) {
   return `nova_ai_settings_${scopeFor(uid)}`;
 }
 
-// Only use Firestore when the user actually has an active Firebase Auth session matching uid.
-function useFirestoreFor(uid) {
-  return Boolean(uid && isFirebaseConfigured && db && auth?.currentUser?.uid === uid);
+async function getFirestoreRuntime(uid) {
+  if (!uid || !isFirebaseConfigured) return null;
+  const [{ auth, db }, fs] = await Promise.all([
+    getFirebaseServices(),
+    import('firebase/firestore'),
+  ]);
+  if (!db || auth?.currentUser?.uid !== uid) {
+    return null;
+  }
+  return { db, fs };
 }
 
 function readLocalJson(key, fallback) {
@@ -86,7 +78,7 @@ function notifyLocalProjectListeners(uid) {
 }
 
 export function subscribeConversations(uid, onData, onError) {
-  if (!useFirestoreFor(uid)) {
+  if (!uid || !isFirebaseConfigured) {
     const entry = { uid: scopeFor(uid), cb: onData };
     localListeners.add(entry);
     onData(getLocalConversationsSorted(uid));
@@ -95,27 +87,40 @@ export function subscribeConversations(uid, onData, onError) {
     };
   }
 
-  try {
-    const convRef = collection(db, 'users', uid, 'conversations');
-    const q = query(convRef, orderBy('updatedAtMs', 'desc'));
+  let active = true;
+  let unsubscribe = null;
 
-    return onSnapshot(
-      q,
-      (snapshot) => {
-        const items = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...d.data(),
-        }));
-        onData(items);
-      },
-      (err) => {
-        onError?.(mapFirebaseError(err, 'Failed to load conversation history.'));
+  getFirestoreRuntime(uid)
+    .then((runtime) => {
+      if (!active) return;
+      if (!runtime) {
+        const entry = { uid: scopeFor(uid), cb: onData };
+        localListeners.add(entry);
+        onData(getLocalConversationsSorted(uid));
+        unsubscribe = () => localListeners.delete(entry);
+        return;
       }
-    );
-  } catch (err) {
-    onError?.(err.message);
-    return () => {};
-  }
+      const { db, fs } = runtime;
+      const convRef = fs.collection(db, 'users', uid, 'conversations');
+      const q = fs.query(convRef, fs.orderBy('updatedAtMs', 'desc'));
+      unsubscribe = fs.onSnapshot(
+        q,
+        (snapshot) => {
+          onData(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+        },
+        (err) => {
+          onError?.(mapFirebaseError(err, 'Failed to load conversation history.'));
+        }
+      );
+    })
+    .catch((err) => {
+      onError?.(err.message);
+    });
+
+  return () => {
+    active = false;
+    unsubscribe?.();
+  };
 }
 
 export async function createConversation(
@@ -124,8 +129,9 @@ export async function createConversation(
 ) {
   const nowMs = Date.now();
   const normalizedProjectId = projectId || null;
+  const runtime = await getFirestoreRuntime(uid);
 
-  if (!useFirestoreFor(uid)) {
+  if (!runtime) {
     const conv = {
       id: `local-${nowMs}-${Math.random().toString(36).slice(2, 7)}`,
       title,
@@ -145,8 +151,9 @@ export async function createConversation(
   }
 
   try {
-    const convRef = collection(db, 'users', uid, 'conversations');
-    const docRef = await addDoc(convRef, {
+    const { db, fs } = runtime;
+    const convRef = fs.collection(db, 'users', uid, 'conversations');
+    const docRef = await fs.addDoc(convRef, {
       title,
       mode,
       model,
@@ -155,8 +162,8 @@ export async function createConversation(
       lastMessagePreview: '',
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      createdAt: fs.serverTimestamp(),
+      updatedAt: fs.serverTimestamp(),
     });
     return {
       id: docRef.id,
@@ -175,15 +182,17 @@ export async function createConversation(
 }
 
 export async function getConversationMessages(uid, conversationId) {
-  if (!useFirestoreFor(uid)) {
+  const runtime = await getFirestoreRuntime(uid);
+  if (!runtime) {
     const msgs = readLocalJson(`${msgPrefix(uid)}${conversationId}`, []);
     return [...msgs].sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
   }
 
   try {
-    const msgRef = collection(db, 'users', uid, 'conversations', conversationId, 'messages');
-    const q = query(msgRef, orderBy('createdAtMs', 'asc'));
-    const snapshot = await getDocs(q);
+    const { db, fs } = runtime;
+    const msgRef = fs.collection(db, 'users', uid, 'conversations', conversationId, 'messages');
+    const q = fs.query(msgRef, fs.orderBy('createdAtMs', 'asc'));
+    const snapshot = await fs.getDocs(q);
     return snapshot.docs.map((d) => ({
       id: d.id,
       ...d.data(),
@@ -196,8 +205,9 @@ export async function getConversationMessages(uid, conversationId) {
 export async function saveMessageToConversation(uid, conversationId, message, metadata = {}) {
   const nowMs = message.createdAtMs || Date.now();
   const preview = message.content.replace(/\s+/g, ' ').trim().slice(0, 90);
+  const runtime = await getFirestoreRuntime(uid);
 
-  if (!useFirestoreFor(uid)) {
+  if (!runtime) {
     const saved = {
       id: `msg-${nowMs}-${Math.random().toString(36).slice(2, 7)}`,
       role: message.role,
@@ -220,19 +230,20 @@ export async function saveMessageToConversation(uid, conversationId, message, me
   }
 
   try {
-    const msgRef = collection(db, 'users', uid, 'conversations', conversationId, 'messages');
-    const added = await addDoc(msgRef, {
+    const { db, fs } = runtime;
+    const msgRef = fs.collection(db, 'users', uid, 'conversations', conversationId, 'messages');
+    const added = await fs.addDoc(msgRef, {
       role: message.role,
       content: message.content,
       model: message.model || null,
       createdAtMs: nowMs,
-      createdAt: serverTimestamp(),
+      createdAt: fs.serverTimestamp(),
     });
 
-    const convDocRef = doc(db, 'users', uid, 'conversations', conversationId);
-    await updateDoc(convDocRef, {
+    const convDocRef = fs.doc(db, 'users', uid, 'conversations', conversationId);
+    await fs.updateDoc(convDocRef, {
       updatedAtMs: nowMs,
-      updatedAt: serverTimestamp(),
+      updatedAt: fs.serverTimestamp(),
       lastMessagePreview: preview,
       ...metadata,
     });
@@ -247,8 +258,9 @@ export async function renameConversation(uid, conversationId, title) {
   if (!cleanTitle) {
     throw new Error('Conversation title cannot be empty.');
   }
+  const runtime = await getFirestoreRuntime(uid);
 
-  if (!useFirestoreFor(uid)) {
+  if (!runtime) {
     const all = readLocalJson(convKey(uid), []);
     const nowMs = Date.now();
     writeLocalJson(
@@ -260,11 +272,12 @@ export async function renameConversation(uid, conversationId, title) {
   }
 
   try {
-    const convDocRef = doc(db, 'users', uid, 'conversations', conversationId);
-    await updateDoc(convDocRef, {
+    const { db, fs } = runtime;
+    const convDocRef = fs.doc(db, 'users', uid, 'conversations', conversationId);
+    await fs.updateDoc(convDocRef, {
       title: cleanTitle,
       updatedAtMs: Date.now(),
-      updatedAt: serverTimestamp(),
+      updatedAt: fs.serverTimestamp(),
     });
     return cleanTitle;
   } catch (err) {
@@ -273,7 +286,8 @@ export async function renameConversation(uid, conversationId, title) {
 }
 
 export async function clearConversationMessages(uid, conversationId) {
-  if (!useFirestoreFor(uid)) {
+  const runtime = await getFirestoreRuntime(uid);
+  if (!runtime) {
     writeLocalJson(`${msgPrefix(uid)}${conversationId}`, []);
     const all = readLocalJson(convKey(uid), []);
     writeLocalJson(
@@ -289,18 +303,19 @@ export async function clearConversationMessages(uid, conversationId) {
   }
 
   try {
-    const msgRef = collection(db, 'users', uid, 'conversations', conversationId, 'messages');
-    const snapshot = await getDocs(msgRef);
+    const { db, fs } = runtime;
+    const msgRef = fs.collection(db, 'users', uid, 'conversations', conversationId, 'messages');
+    const snapshot = await fs.getDocs(msgRef);
 
-    const batch = writeBatch(db);
+    const batch = fs.writeBatch(db);
     snapshot.docs.forEach((d) => batch.delete(d.ref));
 
-    const convDocRef = doc(db, 'users', uid, 'conversations', conversationId);
+    const convDocRef = fs.doc(db, 'users', uid, 'conversations', conversationId);
     batch.update(convDocRef, {
       messageCount: 0,
       lastMessagePreview: '',
       updatedAtMs: Date.now(),
-      updatedAt: serverTimestamp(),
+      updatedAt: fs.serverTimestamp(),
     });
 
     await batch.commit();
@@ -311,8 +326,9 @@ export async function clearConversationMessages(uid, conversationId) {
 
 export async function deleteConversationMessagesByIds(uid, conversationId, messageIds) {
   if (!messageIds?.length) return;
+  const runtime = await getFirestoreRuntime(uid);
 
-  if (!useFirestoreFor(uid)) {
+  if (!runtime) {
     const idSet = new Set(messageIds);
     const msgs = readLocalJson(`${msgPrefix(uid)}${conversationId}`, []);
     writeLocalJson(
@@ -323,10 +339,11 @@ export async function deleteConversationMessagesByIds(uid, conversationId, messa
   }
 
   try {
-    const batch = writeBatch(db);
+    const { db, fs } = runtime;
+    const batch = fs.writeBatch(db);
     messageIds.forEach((id) => {
       if (id && !id.startsWith('temp-')) {
-        batch.delete(doc(db, 'users', uid, 'conversations', conversationId, 'messages', id));
+        batch.delete(fs.doc(db, 'users', uid, 'conversations', conversationId, 'messages', id));
       }
     });
     await batch.commit();
@@ -336,7 +353,8 @@ export async function deleteConversationMessagesByIds(uid, conversationId, messa
 }
 
 export async function deleteConversation(uid, conversationId) {
-  if (!useFirestoreFor(uid)) {
+  const runtime = await getFirestoreRuntime(uid);
+  if (!runtime) {
     localStorage.removeItem(`${msgPrefix(uid)}${conversationId}`);
     const all = readLocalJson(convKey(uid), []);
     writeLocalJson(
@@ -348,12 +366,13 @@ export async function deleteConversation(uid, conversationId) {
   }
 
   try {
-    const msgRef = collection(db, 'users', uid, 'conversations', conversationId, 'messages');
-    const snapshot = await getDocs(msgRef);
+    const { db, fs } = runtime;
+    const msgRef = fs.collection(db, 'users', uid, 'conversations', conversationId, 'messages');
+    const snapshot = await fs.getDocs(msgRef);
 
-    const batch = writeBatch(db);
+    const batch = fs.writeBatch(db);
     snapshot.docs.forEach((d) => batch.delete(d.ref));
-    batch.delete(doc(db, 'users', uid, 'conversations', conversationId));
+    batch.delete(fs.doc(db, 'users', uid, 'conversations', conversationId));
 
     await batch.commit();
   } catch (err) {
@@ -364,8 +383,9 @@ export async function deleteConversation(uid, conversationId) {
 export async function clearConversationsByIds(uid, conversationIds) {
   const ids = (conversationIds || []).filter(Boolean);
   if (ids.length === 0) return;
+  const runtime = await getFirestoreRuntime(uid);
 
-  if (!useFirestoreFor(uid)) {
+  if (!runtime) {
     const idSet = new Set(ids);
     ids.forEach((id) => localStorage.removeItem(`${msgPrefix(uid)}${id}`));
     const all = readLocalJson(convKey(uid), []);
@@ -387,7 +407,8 @@ export async function clearConversationsByIds(uid, conversationIds) {
 }
 
 export async function clearAllConversations(uid) {
-  if (!useFirestoreFor(uid)) {
+  const runtime = await getFirestoreRuntime(uid);
+  if (!runtime) {
     const all = readLocalJson(convKey(uid), []);
     all.forEach((c) => localStorage.removeItem(`${msgPrefix(uid)}${c.id}`));
     writeLocalJson(convKey(uid), []);
@@ -396,8 +417,9 @@ export async function clearAllConversations(uid) {
   }
 
   try {
-    const convRef = collection(db, 'users', uid, 'conversations');
-    const snapshot = await getDocs(convRef);
+    const { db, fs } = runtime;
+    const convRef = fs.collection(db, 'users', uid, 'conversations');
+    const snapshot = await fs.getDocs(convRef);
     const ids = snapshot.docs.map((d) => d.id);
     await clearConversationsByIds(uid, ids);
   } catch (err) {
@@ -406,13 +428,15 @@ export async function clearAllConversations(uid) {
 }
 
 export async function loadUserSettings(uid) {
-  if (!useFirestoreFor(uid)) {
+  const runtime = await getFirestoreRuntime(uid);
+  if (!runtime) {
     return readLocalJson(settingsKey(uid), null);
   }
 
   try {
-    const userRef = doc(db, 'users', uid);
-    const snap = await getDoc(userRef);
+    const { db, fs } = runtime;
+    const userRef = fs.doc(db, 'users', uid);
+    const snap = await fs.getDoc(userRef);
     return snap.exists() ? snap.data() : null;
   } catch (err) {
     throw new Error(mapFirebaseError(err, 'Failed to load user settings.'));
@@ -420,19 +444,21 @@ export async function loadUserSettings(uid) {
 }
 
 export async function saveUserSettings(uid, settings) {
-  if (!useFirestoreFor(uid)) {
+  const runtime = await getFirestoreRuntime(uid);
+  if (!runtime) {
     const existing = readLocalJson(settingsKey(uid), {});
     writeLocalJson(settingsKey(uid), { ...existing, ...settings });
     return;
   }
 
   try {
-    const userRef = doc(db, 'users', uid);
-    await setDoc(
+    const { db, fs } = runtime;
+    const userRef = fs.doc(db, 'users', uid);
+    await fs.setDoc(
       userRef,
       {
         ...settings,
-        updatedAt: serverTimestamp(),
+        updatedAt: fs.serverTimestamp(),
       },
       { merge: true }
     );
@@ -442,7 +468,7 @@ export async function saveUserSettings(uid, settings) {
 }
 
 export function subscribeProjects(uid, onData, onError) {
-  if (!useFirestoreFor(uid)) {
+  if (!uid || !isFirebaseConfigured) {
     const entry = { uid: scopeFor(uid), cb: onData };
     localProjectListeners.add(entry);
     onData(getLocalProjectsSorted(uid));
@@ -451,27 +477,40 @@ export function subscribeProjects(uid, onData, onError) {
     };
   }
 
-  try {
-    const projRef = collection(db, 'users', uid, 'projects');
-    const q = query(projRef, orderBy('updatedAtMs', 'desc'));
+  let active = true;
+  let unsubscribe = null;
 
-    return onSnapshot(
-      q,
-      (snapshot) => {
-        const items = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...d.data(),
-        }));
-        onData(items);
-      },
-      (err) => {
-        onError?.(mapFirebaseError(err, 'Failed to load projects.'));
+  getFirestoreRuntime(uid)
+    .then((runtime) => {
+      if (!active) return;
+      if (!runtime) {
+        const entry = { uid: scopeFor(uid), cb: onData };
+        localProjectListeners.add(entry);
+        onData(getLocalProjectsSorted(uid));
+        unsubscribe = () => localProjectListeners.delete(entry);
+        return;
       }
-    );
-  } catch (err) {
-    onError?.(err.message);
-    return () => {};
-  }
+      const { db, fs } = runtime;
+      const projRef = fs.collection(db, 'users', uid, 'projects');
+      const q = fs.query(projRef, fs.orderBy('updatedAtMs', 'desc'));
+      unsubscribe = fs.onSnapshot(
+        q,
+        (snapshot) => {
+          onData(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+        },
+        (err) => {
+          onError?.(mapFirebaseError(err, 'Failed to load projects.'));
+        }
+      );
+    })
+    .catch((err) => {
+      onError?.(err.message);
+    });
+
+  return () => {
+    active = false;
+    unsubscribe?.();
+  };
 }
 
 export async function createProject(uid, { name, description = '', instructions = '' }) {
@@ -483,8 +522,9 @@ export async function createProject(uid, { name, description = '', instructions 
   const cleanDescription = (description || '').trim().slice(0, 180);
   const cleanInstructions = (instructions || '').trim().slice(0, 1000);
   const nowMs = Date.now();
+  const runtime = await getFirestoreRuntime(uid);
 
-  if (!useFirestoreFor(uid)) {
+  if (!runtime) {
     const project = {
       id: `proj-${nowMs}-${Math.random().toString(36).slice(2, 7)}`,
       name: cleanName,
@@ -500,15 +540,16 @@ export async function createProject(uid, { name, description = '', instructions 
   }
 
   try {
-    const projRef = collection(db, 'users', uid, 'projects');
-    const docRef = await addDoc(projRef, {
+    const { db, fs } = runtime;
+    const projRef = fs.collection(db, 'users', uid, 'projects');
+    const docRef = await fs.addDoc(projRef, {
       name: cleanName,
       description: cleanDescription,
       instructions: cleanInstructions,
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      createdAt: fs.serverTimestamp(),
+      updatedAt: fs.serverTimestamp(),
     });
     return {
       id: docRef.id,
@@ -532,8 +573,9 @@ export async function updateProject(uid, projectId, { name, description = '', in
   const cleanDescription = (description || '').trim().slice(0, 180);
   const cleanInstructions = (instructions || '').trim().slice(0, 1000);
   const nowMs = Date.now();
+  const runtime = await getFirestoreRuntime(uid);
 
-  if (!useFirestoreFor(uid)) {
+  if (!runtime) {
     const all = readLocalJson(projectKey(uid), []);
     writeLocalJson(
       projectKey(uid),
@@ -554,13 +596,14 @@ export async function updateProject(uid, projectId, { name, description = '', in
   }
 
   try {
-    const projDocRef = doc(db, 'users', uid, 'projects', projectId);
-    await updateDoc(projDocRef, {
+    const { db, fs } = runtime;
+    const projDocRef = fs.doc(db, 'users', uid, 'projects', projectId);
+    await fs.updateDoc(projDocRef, {
       name: cleanName,
       description: cleanDescription,
       instructions: cleanInstructions,
       updatedAtMs: nowMs,
-      updatedAt: serverTimestamp(),
+      updatedAt: fs.serverTimestamp(),
     });
   } catch (err) {
     throw new Error(mapFirebaseError(err, 'Failed to update project.'));
@@ -568,7 +611,8 @@ export async function updateProject(uid, projectId, { name, description = '', in
 }
 
 export async function deleteProject(uid, projectId) {
-  if (!useFirestoreFor(uid)) {
+  const runtime = await getFirestoreRuntime(uid);
+  if (!runtime) {
     const allProjects = readLocalJson(projectKey(uid), []);
     writeLocalJson(
       projectKey(uid),
@@ -589,14 +633,15 @@ export async function deleteProject(uid, projectId) {
   }
 
   try {
-    const convRef = collection(db, 'users', uid, 'conversations');
-    const snapshot = await getDocs(convRef);
+    const { db, fs } = runtime;
+    const convRef = fs.collection(db, 'users', uid, 'conversations');
+    const snapshot = await fs.getDocs(convRef);
     const projectChatIds = snapshot.docs
       .filter((d) => d.data()?.projectId === projectId)
       .map((d) => d.id);
 
     await clearConversationsByIds(uid, projectChatIds);
-    await deleteDoc(doc(db, 'users', uid, 'projects', projectId));
+    await fs.deleteDoc(fs.doc(db, 'users', uid, 'projects', projectId));
     return projectChatIds;
   } catch (err) {
     throw new Error(mapFirebaseError(err, 'Failed to delete project.'));

@@ -1,8 +1,3 @@
-import { initializeApp, getApps } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
-import { getAnalytics, isSupported as isAnalyticsSupported } from 'firebase/analytics';
-
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
@@ -23,31 +18,40 @@ export const isFirebaseConfigured =
   hasValidValue(firebaseConfig.projectId) &&
   hasValidValue(firebaseConfig.appId);
 
-let app = null;
-let auth = null;
-let db = null;
-let googleProvider = null;
-let analytics = null;
+let initPromise = null;
+let cachedServices = { app: null, auth: null, db: null };
 
-if (isFirebaseConfigured) {
-  app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-  auth = getAuth(app);
-  db = getFirestore(app);
-  googleProvider = new GoogleAuthProvider();
-  googleProvider.setCustomParameters({ prompt: 'select_account' });
-
-  if (hasValidValue(firebaseConfig.measurementId)) {
-    isAnalyticsSupported()
-      .then((supported) => {
-        if (supported) {
-          analytics = getAnalytics(app);
-        }
-      })
-      .catch(() => {});
+export async function getFirebaseServices() {
+  if (!isFirebaseConfigured) {
+    return cachedServices;
   }
+  if (cachedServices.app) {
+    return cachedServices;
+  }
+  if (!initPromise) {
+    initPromise = (async () => {
+      const [{ initializeApp, getApps }, { getAuth }, { getFirestore }] = await Promise.all([
+        import('firebase/app'),
+        import('firebase/auth'),
+        import('firebase/firestore'),
+      ]);
+      const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+      const auth = getAuth(app);
+      const db = getFirestore(app);
+      cachedServices = { app, auth, db };
+      return cachedServices;
+    })();
+  }
+  return initPromise;
 }
 
-export { app, auth, db, googleProvider, analytics };
+export async function getFirebaseIdToken() {
+  if (!isFirebaseConfigured) return null;
+  const { auth } = await getFirebaseServices();
+  const user = auth?.currentUser;
+  if (!user) return null;
+  return user.getIdToken();
+}
 
 const FIREBASE_ERROR_MAP = {
   'auth/email-already-in-use': 'An account with this email already exists. Try signing in instead.',

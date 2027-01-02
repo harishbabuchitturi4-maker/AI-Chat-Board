@@ -1,4 +1,4 @@
-import { auth } from './firebase';
+import { getFirebaseIdToken, isFirebaseConfigured } from './firebase';
 
 // The Vercel deployment serves the API and client from the same origin.
 // Ignore stale VITE_API_BASE_URL values baked into production deployments.
@@ -54,10 +54,9 @@ async function getAuthHeaders() {
     }
   }
 
-  const user = auth?.currentUser;
-  if (user) {
+  if (isFirebaseConfigured) {
     try {
-      const token = await user.getIdToken();
+      const token = await getFirebaseIdToken();
       if (token) {
         headers.Authorization = `Bearer ${token}`;
       }

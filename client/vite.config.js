@@ -23,7 +23,6 @@ export default defineConfig({
           'clerk-vendor': ['@clerk/react'],
           'firebase-vendor': ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/analytics'],
           'markdown-vendor': ['react-markdown', 'remark-gfm'],
-          'syntax-vendor': ['react-syntax-highlighter'],
         },
       },
     },

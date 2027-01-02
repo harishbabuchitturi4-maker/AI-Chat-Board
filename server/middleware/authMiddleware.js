@@ -1,23 +1,35 @@
 import crypto from 'node:crypto';
-import admin from 'firebase-admin';
-import { verifyToken } from '@clerk/express';
 import { AppError } from './errorMiddleware.js';
 
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
+let firebaseAdminModule = null;
 let adminInitialized = false;
 let cachedCerts = null;
 let certsExpiresAt = 0;
 
-function initFirebaseAdminIfConfigured() {
-  if (adminInitialized || admin.apps.length > 0) {
-    adminInitialized = true;
-    return true;
+async function initFirebaseAdminIfConfigured() {
+  if (adminInitialized && firebaseAdminModule) {
+    return firebaseAdminModule;
   }
 
   const serviceAccountRaw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (serviceAccountRaw && serviceAccountRaw.trim().startsWith('{')) {
+  const hasServiceAccount = Boolean(serviceAccountRaw && serviceAccountRaw.trim().startsWith('{'));
+  const hasAdc = Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS);
+  if (!hasServiceAccount && !hasAdc) {
+    return null;
+  }
+
+  const { default: admin } = await import('firebase-admin');
+  firebaseAdminModule = admin;
+
+  if (admin.apps.length > 0) {
+    adminInitialized = true;
+    return admin;
+  }
+
+  if (hasServiceAccount) {
     try {
       const credential = JSON.parse(serviceAccountRaw);
       admin.initializeApp({
@@ -25,26 +37,26 @@ function initFirebaseAdminIfConfigured() {
         projectId: credential.project_id || process.env.FIREBASE_PROJECT_ID,
       });
       adminInitialized = true;
-      return true;
+      return admin;
     } catch (err) {
       console.error('Failed to parse FIREBASE_SERVICE_ACCOUNT_JSON:', err.message);
     }
   }
 
-  if (process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+  if (hasAdc) {
     try {
       admin.initializeApp({
         credential: admin.credential.applicationDefault(),
         projectId: process.env.FIREBASE_PROJECT_ID,
       });
       adminInitialized = true;
-      return true;
+      return admin;
     } catch (err) {
       console.error('Failed to initialize Firebase Admin ADC:', err.message);
     }
   }
 
-  return false;
+  return null;
 }
 
 async function fetchGooglePublicCerts() {
@@ -179,6 +191,7 @@ export async function requireAuth(req, _res, next) {
     }
 
     if (isClerkAuthConfigured()) {
+      const { verifyToken } = await import('@clerk/express');
       const payload = await verifyToken(token, {
         secretKey: process.env.CLERK_SECRET_KEY.trim(),
       });
@@ -192,7 +205,8 @@ export async function requireAuth(req, _res, next) {
       return;
     }
 
-    if (initFirebaseAdminIfConfigured()) {
+    const admin = await initFirebaseAdminIfConfigured();
+    if (admin) {
       const decoded = await admin.auth().verifyIdToken(token);
       req.user = {
         uid: decoded.uid,
