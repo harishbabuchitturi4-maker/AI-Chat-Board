@@ -2,11 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowUp,
+  BookOpen,
+  Check,
+  ChevronDown,
+  Code2,
   FileText,
   Film,
   Image as ImageIcon,
+  Lightbulb,
   Loader2,
+  MessageSquare,
   Mic,
+  PenTool,
   Plus,
   Square,
   X,
@@ -15,11 +22,11 @@ import { useToast } from '../hooks/useToast';
 import { transcribeAudio } from '../services/apiService';
 
 const MODES = [
-  { id: 'chat', label: 'General', hint: 'Everyday assistant' },
-  { id: 'code-explainer', label: 'Code Explainer', hint: 'Debug & analyze code' },
-  { id: 'study-assistant', label: 'Study', hint: 'Learn with quizzes' },
-  { id: 'content-writer', label: 'Writer', hint: 'Draft & polish text' },
-  { id: 'idea-generator', label: 'Ideas', hint: 'Brainstorm projects' },
+  { id: 'chat', label: 'General', hint: 'Everyday assistant', icon: MessageSquare, accent: 'text-[#10A37F]' },
+  { id: 'code-explainer', label: 'Code', hint: 'Debug & analyze code', icon: Code2, accent: 'text-[#06B6D4]' },
+  { id: 'study-assistant', label: 'Study', hint: 'Learn with quizzes', icon: BookOpen, accent: 'text-amber-500' },
+  { id: 'content-writer', label: 'Writer', hint: 'Draft & polish text', icon: PenTool, accent: 'text-rose-500' },
+  { id: 'idea-generator', label: 'Ideas', hint: 'Brainstorm projects', icon: Lightbulb, accent: 'text-violet-500' },
 ];
 
 const IMAGE_MIME_TYPES = new Set([
@@ -107,6 +114,7 @@ export default function ChatInput({
   const videoInputRef = useRef(null);
   const fileInputRef = useRef(null);
   const attachMenuRef = useRef(null);
+  const modeMenuRef = useRef(null);
 
   const recognitionRef = useRef(null);
   const mediaRecorderRef = useRef(null);
@@ -119,9 +127,13 @@ export default function ChatInput({
 
   const [dragOver, setDragOver] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [composerError, setComposerError] = useState('');
   const [micState, setMicState] = useState('idle');
   const [interimText, setInterimText] = useState('');
+
+  const activeMode = MODES.find((m) => m.id === mode) || MODES[0];
+  const ActiveModeIcon = activeMode.icon;
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -131,14 +143,20 @@ export default function ChatInput({
   }, [value]);
 
   useEffect(() => {
-    if (!attachMenuOpen) return;
+    if (!attachMenuOpen && !modeMenuOpen) return;
     const handleClickOutside = (e) => {
       if (attachMenuRef.current && !attachMenuRef.current.contains(e.target)) {
         setAttachMenuOpen(false);
       }
+      if (modeMenuRef.current && !modeMenuRef.current.contains(e.target)) {
+        setModeMenuOpen(false);
+      }
     };
     const handleEsc = (e) => {
-      if (e.key === 'Escape') setAttachMenuOpen(false);
+      if (e.key === 'Escape') {
+        setAttachMenuOpen(false);
+        setModeMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleEsc);
@@ -146,7 +164,7 @@ export default function ChatInput({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleEsc);
     };
-  }, [attachMenuOpen]);
+  }, [attachMenuOpen, modeMenuOpen]);
 
   const cleanupMediaStream = () => {
     if (mediaStreamRef.current) {
@@ -657,7 +675,10 @@ export default function ChatInput({
             <div className="relative" ref={attachMenuRef}>
               <button
                 type="button"
-                onClick={() => setAttachMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  setModeMenuOpen(false);
+                  setAttachMenuOpen((prev) => !prev);
+                }}
                 disabled={isStreaming || disabled}
                 className={`flex h-9 sm:h-8 items-center gap-1 rounded-xl border px-2.5 text-xs font-medium active:scale-95 transition-all disabled:opacity-40 ${
                   attachMenuOpen
@@ -762,23 +783,73 @@ export default function ChatInput({
 
             <div className="h-4 w-px bg-classic-light-border dark:bg-classic-dark-border mx-0.5 shrink-0" />
 
-            <select
-              value={mode}
-              onChange={(e) => onModeChange(e.target.value)}
-              aria-label="Assistant mode"
-              title="Choose assistant behavior mode"
-              className="h-9 sm:h-auto rounded-xl px-2 sm:px-2.5 py-1 text-base sm:text-xs font-medium bg-classic-light-surface/85 dark:bg-classic-dark-surface text-classic-light-text dark:text-classic-dark-text border border-classic-light-border dark:border-classic-dark-border focus:outline-none focus:border-[#10A37F] cursor-pointer max-w-[132px] sm:max-w-none truncate"
-            >
-              {MODES.map((m) => (
-                <option
-                  key={m.id}
-                  value={m.id}
-                  className="bg-white dark:bg-[#1B2028] text-classic-light-text dark:text-classic-dark-text"
-                >
-                  {m.label}
-                </option>
-              ))}
-            </select>
+            {/* Mode Picker Pill + Popover */}
+            <div className="relative min-w-0" ref={modeMenuRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachMenuOpen(false);
+                  setModeMenuOpen((prev) => !prev);
+                }}
+                disabled={isStreaming || disabled}
+                aria-label="Assistant mode"
+                aria-expanded={modeMenuOpen}
+                title="Choose assistant behavior mode"
+                className={`flex h-9 sm:h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium active:scale-95 transition-all disabled:opacity-40 max-w-[136px] sm:max-w-none ${
+                  modeMenuOpen
+                    ? 'border-[#10A37F] bg-[#10A37F]/12 text-[#10A37F]'
+                    : 'border-classic-light-border dark:border-classic-dark-border bg-classic-light-surface/85 dark:bg-classic-dark-surface text-classic-light-text dark:text-classic-dark-text hover:border-[#10A37F]/60 hover:text-[#10A37F]'
+                }`}
+              >
+                <ActiveModeIcon className={`w-3.5 h-3.5 shrink-0 ${activeMode.accent}`} />
+                <span className="truncate">{activeMode.label}</span>
+                <ChevronDown
+                  className={`w-3 h-3 shrink-0 text-classic-light-muted dark:text-classic-dark-muted transition-transform ${
+                    modeMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {modeMenuOpen && (
+                <div className="absolute bottom-11 left-0 sm:left-auto sm:right-0 z-50 w-60 max-w-[calc(100vw-2rem)] max-h-[55dvh] overflow-y-auto rounded-2xl border border-classic-light-border dark:border-classic-dark-border bg-white dark:bg-[#1B2028] p-1.5 shadow-xl">
+                  <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-classic-light-muted dark:text-classic-dark-muted">
+                    Assistant Mode
+                  </p>
+                  {MODES.map((m) => {
+                    const ModeIcon = m.icon;
+                    const active = m.id === activeMode.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          onModeChange(m.id);
+                          setModeMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                          active
+                            ? 'bg-[#10A37F]/10 text-classic-light-text dark:text-white'
+                            : 'hover:bg-classic-light-surface dark:hover:bg-classic-dark-surface'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-classic-light-surface dark:bg-classic-dark-surface shrink-0">
+                            <ModeIcon className={`w-3.5 h-3.5 ${m.accent}`} />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold truncate">{m.label}</p>
+                            <p className="text-[11px] text-classic-light-muted dark:text-classic-dark-muted truncate">
+                              {m.hint}
+                            </p>
+                          </div>
+                        </div>
+                        {active && <Check className="w-3.5 h-3.5 text-[#10A37F] shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           {isStreaming ? (

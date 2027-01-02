@@ -90,12 +90,26 @@ export async function streamChatCompletion({
 }) {
   const headers = await getAuthHeaders();
 
+  const requestController = new AbortController();
+  let timedOut = false;
+  const onOuterAbort = () => requestController.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) {
+      return { aborted: true, text: '' };
+    }
+    signal.addEventListener('abort', onOuterAbort, { once: true });
+  }
+  const connectTimer = setTimeout(() => {
+    timedOut = true;
+    requestController.abort();
+  }, 25000);
+
   let response;
   try {
     response = await fetch(buildUrl('/chat/stream'), {
       method: 'POST',
       headers,
-      signal,
+      signal: requestController.signal,
       body: JSON.stringify({
         messages: messages.map((m) => ({
           role: m.role,
@@ -117,17 +131,26 @@ export async function streamChatCompletion({
       }),
     });
   } catch (err) {
+    clearTimeout(connectTimer);
+    if (signal) signal.removeEventListener('abort', onOuterAbort);
+    if (timedOut) {
+      throw new Error('Request timed out. Check your connection and try again.');
+    }
     if (err.name === 'AbortError') {
       return { aborted: true, text: '' };
     }
     throw new Error('Unable to reach the NOVA AI server. Make sure the backend is running.');
   }
 
+  clearTimeout(connectTimer);
+
   if (!response.ok) {
+    if (signal) signal.removeEventListener('abort', onOuterAbort);
     throw new Error(await extractApiErrorMessage(response, 'Request failed'));
   }
 
   if (!response.body) {
+    if (signal) signal.removeEventListener('abort', onOuterAbort);
     throw new Error('Streaming is not supported by this browser response.');
   }
 
@@ -137,6 +160,34 @@ export async function streamChatCompletion({
   let fullText = '';
   let resolvedModel = model;
   let receivedDone = false;
+  let pendingDelta = '';
+  let rafId = null;
+
+  const flushUiChunks = () => {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    if (pendingDelta) {
+      const delta = pendingDelta;
+      pendingDelta = '';
+      onChunk?.(delta, fullText);
+    }
+  };
+
+  const scheduleChunkFlush = (deltaText) => {
+    pendingDelta += deltaText;
+    if (typeof requestAnimationFrame === 'undefined') {
+      flushUiChunks();
+      return;
+    }
+    if (rafId === null) {
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        flushUiChunks();
+      });
+    }
+  };
 
   const processLines = (lines) => {
     for (const line of lines) {
@@ -154,11 +205,13 @@ export async function streamChatCompletion({
 
       if (event.type === 'chunk' && event.text) {
         fullText += event.text;
-        onChunk?.(event.text, fullText);
+        scheduleChunkFlush(event.text);
       } else if (event.type === 'done') {
         receivedDone = true;
         resolvedModel = event.model || resolvedModel;
+        flushUiChunks();
       } else if (event.type === 'error') {
+        flushUiChunks();
         throw new Error(event.error || 'AI streaming failed.');
       }
     }
@@ -179,11 +232,15 @@ export async function streamChatCompletion({
     if (buffer.trim()) {
       processLines(buffer.split('\n'));
     }
+    flushUiChunks();
   } catch (err) {
-    if (err.name === 'AbortError') {
+    flushUiChunks();
+    if (err.name === 'AbortError' || signal?.aborted) {
       return { aborted: true, text: fullText, model: resolvedModel };
     }
     throw err;
+  } finally {
+    if (signal) signal.removeEventListener('abort', onOuterAbort);
   }
 
   if (!receivedDone && !fullText) {

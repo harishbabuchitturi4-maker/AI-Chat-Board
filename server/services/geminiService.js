@@ -7,8 +7,6 @@ const BACKUP_MODEL = 'gemini-3-flash-preview';
 const ALLOWED_MODELS = new Set([
   'gemini-3.1-flash-lite',
   'gemini-3-flash-preview',
-  'gemini-3.5-flash-lite',
-  'gemini-flash-latest',
 ]);
 
 const FIRST_CHUNK_TIMEOUT_MS = 10000;
@@ -127,12 +125,16 @@ export function toGeminiContents(messages) {
   return converted;
 }
 
-function buildRequestBody({ contents, systemInstruction, temperature }) {
+function buildRequestBody({ contents, systemInstruction, temperature, model }) {
+  const generationConfig = {
+    temperature,
+  };
+  if (model === 'gemini-3.1-flash-lite' || model === 'gemini-3-flash-preview') {
+    generationConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+  }
   const body = {
     contents,
-    generationConfig: {
-      temperature,
-    },
+    generationConfig,
   };
   if (systemInstruction && systemInstruction.trim()) {
     body.system_instruction = {
@@ -311,7 +313,7 @@ async function runGenerateOnce({
       },
       signal: controller.signal,
       body: JSON.stringify(
-        buildRequestBody({ contents, systemInstruction, temperature })
+        buildRequestBody({ contents, systemInstruction, temperature, model })
       ),
     });
 
@@ -410,7 +412,7 @@ async function runStreamOnce({
       },
       signal: controller.signal,
       body: JSON.stringify(
-        buildRequestBody({ contents, systemInstruction, temperature })
+        buildRequestBody({ contents, systemInstruction, temperature, model })
       ),
     });
 

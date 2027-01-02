@@ -70,6 +70,7 @@ export default function ChatDashboard() {
 
   const scrollContainerRef = useRef(null);
   const messagesEndRef = useRef(null);
+  const autoScrollRef = useRef(true);
   const abortControllerRef = useRef(null);
   const handoffProcessedRef = useRef(false);
   const activeConversationRef = useRef(activeConversationId);
@@ -154,17 +155,23 @@ export default function ChatDashboard() {
   }, [location.state, uid, settings.preferredModel, navigate, showToast]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: isStreaming ? 'auto' : 'smooth' });
+    if (autoScrollRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: isStreaming ? 'auto' : 'smooth' });
+    }
   }, [messages, isStreaming]);
 
   const handleScroll = useCallback(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setShowScrollDown(distanceFromBottom > 140);
+    const atBottom = distanceFromBottom <= 140;
+    autoScrollRef.current = atBottom;
+    setShowScrollDown(!atBottom);
   }, []);
 
   const scrollToBottom = () => {
+    autoScrollRef.current = true;
+    setShowScrollDown(false);
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
@@ -332,7 +339,7 @@ export default function ChatDashboard() {
   };
 
   const runStreamForMessages = async (
-    convId,
+    convIdOrPromise,
     historyForApi,
     assistantTempId,
     activeMode = mode,
@@ -364,6 +371,7 @@ export default function ChatDashboard() {
       });
 
       const finalContent = result.text?.trim();
+      const convId = await Promise.resolve(convIdOrPromise).catch(() => null);
       if (finalContent && convId) {
         try {
           const savedAssistant = await saveMessageToConversation(
@@ -468,6 +476,7 @@ export default function ChatDashboard() {
     }
 
     setChatError('');
+    autoScrollRef.current = true;
 
     const now = Date.now();
     const tempUserId = `temp-user-${now}`;
@@ -499,49 +508,51 @@ export default function ChatDashboard() {
         : '';
     const persistedContent = `${inlineSummary}${fullPrompt}`;
 
-    let convId = activeConversationId;
-    try {
-      if (!convId) {
-        const created = await createConversation(uid, {
+    const convIdPromise = activeConversationId
+      ? Promise.resolve(activeConversationId)
+      : createConversation(uid, {
           title: deriveTitle(rawText || currentAttachments[0]?.name || 'New Chat'),
           mode: activeMode,
           model: settings.preferredModel,
           projectId: activeProjectId || null,
+        }).then((created) => {
+          setActiveConversationId(created.id);
+          activeConversationRef.current = created.id;
+          return created.id;
         });
-        convId = created.id;
-        setActiveConversationId(convId);
-        activeConversationRef.current = convId;
-      }
 
-      // Persist user message in parallel so AI streaming starts immediately.
-      const saveUserPromise = saveMessageToConversation(
-        uid,
-        convId,
-        {
-          role: 'user',
-          content: persistedContent,
-          createdAtMs: now,
-        },
-        { messageCount: historyForApi.length }
+    const saveUserPromise = convIdPromise
+      .then((convId) =>
+        saveMessageToConversation(
+          uid,
+          convId,
+          {
+            role: 'user',
+            content: persistedContent,
+            createdAtMs: now,
+          },
+          { messageCount: historyForApi.length }
+        )
       )
-        .then((savedUser) => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === tempUserId
-                ? {
-                    ...savedUser,
-                    attachments: optimisticUser.attachments,
-                    displayContent: optimisticUser.displayContent,
-                    attachmentPreviews: optimisticUser.attachmentPreviews,
-                  }
-                : m
-            )
-          );
-        })
-        .catch(() => {});
+      .then((savedUser) => {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === tempUserId
+              ? {
+                  ...savedUser,
+                  attachments: optimisticUser.attachments,
+                  displayContent: optimisticUser.displayContent,
+                  attachmentPreviews: optimisticUser.attachmentPreviews,
+                }
+              : m
+          )
+        );
+      })
+      .catch(() => {});
 
+    try {
       await Promise.all([
-        runStreamForMessages(convId, historyForApi, tempAssistantId, activeMode),
+        runStreamForMessages(convIdPromise, historyForApi, tempAssistantId, activeMode),
         saveUserPromise,
       ]);
     } catch (err) {
