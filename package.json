@@ -19,7 +19,6 @@
   "dependencies": {
     "@clerk/express": "^2.1.112",
     "@clerk/react": "^6.22.4",
-    "@google/genai": "^0.12.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

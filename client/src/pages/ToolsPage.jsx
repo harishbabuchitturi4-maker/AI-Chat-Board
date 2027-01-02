@@ -99,6 +99,8 @@ export default function ToolsPage() {
   const uid = user?.uid || null;
 
   useEffect(() => {
+    abortRef.current?.abort();
+    setLoading(false);
     setSelectedOption(activeTool.option1Choices[0]);
     setOutput('');
   }, [activeToolId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -176,9 +178,13 @@ export default function ToolsPage() {
 
   const handleCopy = async () => {
     if (!output) return;
-    await navigator.clipboard.writeText(output);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(output);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      showToast('Unable to copy output to clipboard.', 'error');
+    }
   };
 
   const handleContinueInChat = () => {

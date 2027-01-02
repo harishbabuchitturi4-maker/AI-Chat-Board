@@ -216,6 +216,7 @@ export default function ChatDashboard() {
     }
     setActiveProjectId(null);
     setActiveConversationId(null);
+    activeConversationRef.current = null;
     setMessages([]);
     setChatError('');
     setInput('');

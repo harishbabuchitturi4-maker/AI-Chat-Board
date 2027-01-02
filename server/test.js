@@ -8,11 +8,11 @@ import {
   validateToolPayload,
 } from './services/validationService.js';
 import {
-  extractTextFromInteraction,
+  extractTextFromResponse,
   isGeminiConfigured,
   mapGeminiError,
   resolveModel,
-  toGeminiInput,
+  toGeminiContents,
 } from './services/geminiService.js';
 import { AppError } from './middleware/errorMiddleware.js';
 import { isClerkAuthConfigured, requireAuth } from './middleware/authMiddleware.js';
@@ -84,10 +84,11 @@ test('mapGeminiError maps API key, quota, unavailable, timeout, and network erro
   assert.equal(netErr.code, 'GEMINI_NETWORK_ERROR');
 });
 
-test('resolveModel falls back safely for unknown models and strips quoted env vars', () => {
-  assert.equal(resolveModel('gemini-4-hydrogen'), 'gemini-4-hydrogen');
+test('resolveModel falls back safely for unknown or deprecated models and strips quoted env vars', () => {
   assert.equal(resolveModel('gemini-3.1-flash-lite'), 'gemini-3.1-flash-lite');
-  assert.equal(resolveModel('unknown-model'), 'gemini-4-hydrogen');
+  assert.equal(resolveModel('gemini-3-flash-preview'), 'gemini-3-flash-preview');
+  assert.equal(resolveModel('gemini-4-hydrogen'), 'gemini-3.1-flash-lite');
+  assert.equal(resolveModel('unknown-model'), 'gemini-3.1-flash-lite');
   assert.equal(typeof isGeminiConfigured(), 'boolean');
 
   const prevKey = process.env.GEMINI_API_KEY;
@@ -102,25 +103,32 @@ test('resolveModel falls back safely for unknown models and strips quoted env va
   }
 });
 
-test('toGeminiInput drops leading model turns, empty messages, and builds step_list format', () => {
-  const input = toGeminiInput([
+test('toGeminiContents drops leading model turns, empty messages, and builds contents array', () => {
+  const contents = toGeminiContents([
     { role: 'assistant', content: 'Leading model message' },
     { role: 'user', content: '' },
     { role: 'user', content: 'Hello' },
     { role: 'assistant', content: 'Hi there!' },
   ]);
-  assert.equal(input.length, 2);
-  assert.equal(input[0].type, 'user_input');
-  assert.equal(input[0].content[0].text, 'Hello');
-  assert.equal(input[1].type, 'model_output');
-  assert.equal(input[1].content[0].text, 'Hi there!');
+  assert.equal(contents.length, 2);
+  assert.equal(contents[0].role, 'user');
+  assert.equal(contents[0].parts[0].text, 'Hello');
+  assert.equal(contents[1].role, 'model');
+  assert.equal(contents[1].parts[0].text, 'Hi there!');
 });
 
-test('extractTextFromInteraction reads model_output steps and skips thought steps', () => {
-  const text = extractTextFromInteraction({
-    steps: [
-      { type: 'thought', signature: 'abc' },
-      { type: 'model_output', content: [{ type: 'text', text: 'Hello world' }] },
+test('extractTextFromResponse reads candidate parts and skips thought parts', () => {
+  const text = extractTextFromResponse({
+    candidates: [
+      {
+        content: {
+          parts: [
+            { thought: true, text: 'Internal reasoning' },
+            { text: 'Hello ' },
+            { text: 'world' },
+          ],
+        },
+      },
     ],
   });
   assert.equal(text, 'Hello world');
